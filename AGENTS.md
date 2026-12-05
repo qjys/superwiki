@@ -8,13 +8,14 @@
 
 ## 模块职责与依赖
 
-CLI 和桌面端都使用 `@superwiki/core` 和 `@superwiki/curator`。Curator 可以调用 core，core 保持独立。跨包调用使用包导出入口；两个应用需要相同行为时，在负责该行为的共享包中实现。
+CLI 和桌面端通过共享包访问业务功能。Curator 可以调用 Collector 和 core，Collector 只依赖 core。跨包调用使用包导出入口；两个应用需要相同行为时，在负责该行为的共享包中实现。
 
 `pnpm lint` 会核对这些依赖方向、共享包公开入口以及 Electron 进程之间的导入。调整包边界时，同步检查[架构规则](scripts/lint-workspace-imports.mjs)及其[正反例](tests/unit/workspace-imports.test.mjs)。
 
 | 位置 | 职责与修改原则 |
 | --- | --- |
 | `packages/core/` | 实现项目接入、Wiki 同步与编辑、草稿和分享等共用操作，封装本地文件、Git 和 GitHub 访问。编辑器和成员首页从 [Wiki 修订发布](packages/core/src/wiki-publish.ts) 创建 PR；同步与发布共用[快照校验](packages/core/src/wiki-tree.ts)。草稿预览、发布和活动查询使用[投稿状态文件](packages/core/src/submission-state.ts)。保持该包独立于 Electron、CLI 参数和 Curator 调度。 |
+| `packages/collector/` | 从 Codex JSONL 读取项目会话，按优先级整理并脱敏，用一次提取请求生成候选。Personal Experience Manager 比对本人成员 Inbox 和待分享改动，管理引用、差异和投稿版本。[提示词与输入模板](assets/collector/)随 CLI 一起分发。 |
 | `packages/curator/` | 编排投稿审阅、团队求证和成员助手任务，管理轮询、Webhook、任务状态及 Agent CLI 调用。[控制入口](packages/curator/src/curator-control.ts)启动或通知后台进程，[团队工作器](packages/curator/src/curator-worker.ts)执行调度。知识问答也由此包组装快照、检索与 Agent 调用。 |
 | `apps/cli/` | 负责命令分派、参数、帮助、人类可读输出及 `--json` 接口。在对应命令组用 [defineCommand](apps/cli/src/command.ts) 声明参数、执行函数及人类可读输出。JSON 直接序列化执行结果。 |
 | `apps/desktop/` | 负责 Electron 应用、React 工作台和桌面系统集成。桌面构建复用 [CLI 构建脚本](apps/cli/scripts/build.mjs) 生成随应用分发的 CLI 和 Curator。 |

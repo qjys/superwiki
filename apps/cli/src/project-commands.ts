@@ -1,3 +1,4 @@
+import * as personal from '@superwiki/collector';
 import { readFile } from 'node:fs/promises';
 import * as core from '@superwiki/core';
 import { defineCommand } from './command.js';
@@ -76,7 +77,9 @@ export const projectCommands = [
     name: 'draft list',
     description: '列出待分享的 Markdown 和 Skill',
     async run({ project }) {
-      return { drafts: (await core.listDrafts(project)).map(({ id, title, file }) => ({ id, title, file })) };
+      return {
+        drafts: (await personal.listDrafts(project)).map(({ id, title, file }) => ({ id, title, file })),
+      };
     },
     format(result) {
       const { drafts } = result;
@@ -87,20 +90,20 @@ export const projectCommands = [
   }),
   defineCommand({
     name: 'draft preview',
-    argument: '<文件或目录>',
+    argument: '<文件、目录或变更组 ID>',
     description: '预览目标仓库和分享内容',
-    run: ({ project, argument }) => core.previewForPublish(project, argument),
+    run: ({ project, argument }) => personal.previewForPublish(project, argument),
     format(result) {
       const { pr } = result;
-      const details = pr ? '\nPR 标题  ' + pr.title + '\nPR 说明  ' + pr.body + '\n新增路径  ' + pr.path : '';
-      return `目标仓库  ${result.repo}${details}\n草稿  ${result.id}\nSHA-256  ${result.hash}\n\n${result.files ? JSON.stringify(result.files, null, 2) : result.body}`;
+      const details = pr ? '\nPR 标题  ' + pr.title + '\nPR 说明  ' + pr.body + '\n投稿路径  ' + pr.path : '';
+      return `目标仓库  ${result.repo}${details}\n草稿  ${result.id}\nSHA-256  ${result.hash}\n\n${result.changes?.length ? result.changes.map((c) => c.path + '\n' + c.reason + '\n修改前\n' + (c.before ?? '（尚未归档）') + (c.localBefore ? '\n本地原稿\n' + c.localBefore : '') + '\n修改后\n' + (c.after ?? '（撤回）')).join('\n\n') : result.files ? JSON.stringify(result.files, null, 2) : result.body}`;
     },
   }),
   defineCommand({
     name: 'draft publish',
-    argument: '<文件或目录>',
+    argument: '<文件、目录或变更组 ID>',
     description: '将已确认的预览版本提交为 PR',
-    run: ({ project, argument }) => core.publish(project, argument),
+    run: ({ project, argument }) => personal.publish(project, argument),
     format(result) {
       return `分享 PR #${result.number} · ${result.repo}\n${result.url}`;
     },

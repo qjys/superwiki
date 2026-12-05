@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { publish } from '@superwiki/core';
+import { publish } from '@superwiki/collector';
 import type { ProjectSelection, PublishedPreview, ShareStatus } from '../shared.js';
 
 const successNoticeMs = 5000;

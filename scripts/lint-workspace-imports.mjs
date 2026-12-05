@@ -1,10 +1,11 @@
 import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import core from '../packages/core/package.json' with { type: 'json' };
+import collector from '../packages/collector/package.json' with { type: 'json' };
 import curator from '../packages/curator/package.json' with { type: 'json' };
 
 const root = path.resolve(import.meta.dirname, '..');
-const publicPackages = [core, curator];
+const publicPackages = [core, collector, curator];
 const workspace = (file) => /^(?:apps|packages)\/[^/]+(?=\/|$)/.exec(file)?.[0];
 const desktopProcess = (file) => /^apps\/desktop\/src\/(main|renderer|preload)\//.exec(file)?.[1];
 const electron = (name) => /^(electron|electron-updater)(\/|$)/.test(name);
@@ -55,7 +56,8 @@ export const workspaceImports = {
       }
       const pkg = publicPackages.find((p) => name === p.name || name.startsWith(p.name + '/'));
       if (
-        (owner === 'packages/core' && pkg === curator) ||
+        (owner === 'packages/core' && (pkg === curator || pkg === collector)) ||
+        (owner === 'packages/collector' && pkg === curator) ||
         /^(?:superwiki|@superwiki\/desktop)(?:\/|$)/.test(name)
       )
         return report('direction');

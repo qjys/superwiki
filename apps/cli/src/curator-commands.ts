@@ -20,6 +20,13 @@ function formatCurator(result: workers.CuratorStatus | { repo: string; requested
 }
 export const curatorCommands = [
   defineCommand({
+    name: 'curator conflicts',
+    flags: ['repo'],
+    description: '调查已归档的个人经验争议，按授权人的回复更新裁决 PR',
+    run: async (ctx) => ({ conflicts: await workers.reviewExperienceConflicts(await repo(ctx)) }),
+    format: (r) => r.conflicts.map((c) => c.status + '  ' + c.url).join('\n') || '没有已分享的争议。',
+  }),
+  defineCommand({
     name: 'curator dream',
     flags: ['repo'],
     description: '运行一次 Dreaming，整理默认分支的知识库并查看运行结果',

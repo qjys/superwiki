@@ -58,7 +58,6 @@ export interface Reply {
   login: string;
 }
 export interface MemberProgress {
-  input?: string;
   lastRun?: string;
   lastScan?: string;
   activity?: string;

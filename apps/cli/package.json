@@ -7,5 +7,5 @@
   "files": ["dist", "README.md"],
   "engines": { "node": ">=24" },
   "scripts": { "build": "node scripts/build.mjs", "check": "tsc --noEmit -p tsconfig.json" },
-  "devDependencies": { "@superwiki/core": "workspace:*", "@superwiki/curator": "workspace:*", "esbuild": "0.25.12" }
+  "devDependencies": { "@superwiki/collector": "workspace:*", "@superwiki/core": "workspace:*", "@superwiki/curator": "workspace:*", "esbuild": "0.25.12" }
 }

@@ -295,6 +295,8 @@ async function perform(repo: string, kind: Kind, number: number, options: Proces
       return manual('GitHub 合并状态为 ' + latest.mergeable_state + '，请检查冲突、审批和分支保护。');
     if (hasLabel(latest, 'superwiki-review') && !journal.autoReview)
       return manual('此投稿已被标记为人工审阅，请维护者确认。');
+    if (path.startsWith('curator/conflicts/'))
+      await storeJson(join(dirs.root, 'experience-conflicts.json'), { repo, open: true });
     journal.archive = { head: pr.head.sha, path, source };
     await save();
     let merged;

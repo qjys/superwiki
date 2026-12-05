@@ -21,6 +21,8 @@ Windows PowerShell 5.1: read this file with `Get-Content -Raw -Encoding UTF8 .ag
 
 同一成员可在个人 inbox 的一份项目接入说明中列出核心接入点、关联 Git 仓和工作文件夹，使用可共享的名称。成员主页可链接这份说明。跨目录工作时，先查成员主页、已有接入记录、草稿和正式条目，沿用同一项目的记录。已归档的手写材料用引用原件的补充投稿更正。
 
+当成员提供 Codex 会话文件并要求提炼经验时，在任意目录执行 `superwiki collect "<会话路径>"`。命令从会话的工作目录和 Git 仓库确定项目绑定，固定返回 JSON。GitHub 成员 fork 只配置 `origin` 即可。采集沿用团队 Wiki 的项目归属，并记录会话实际使用的仓库。单文件结果用 `draftPath` 预览，多文件改动用 `changeSets` 中的变更组 ID 预览。空结果表示本次没有可保留的经验。命令所用的 Responses 服务通过 `SUPERWIKI_COLLECTOR_BASE_URL`、`SUPERWIKI_COLLECTOR_MODEL` 和 `SUPERWIKI_COLLECTOR_API_KEY` 配置。
+
 工作得到有证据的可复用结论，或现场验证表明旧条目需要更正时，先查看本次任务是否已有对应草稿，沿用其路径并保留成员的编辑。新草稿在项目的 `.superwiki/drafts/<稳定标识>.md` 用 UTF-8 保存。只整理本次实际观察；若只有旧 Wiki、计划或历史记录，说明还需要核验什么。标识用 UUID 或简短英文、数字和短横线，可参照同目录的 [草稿模板](draft-template.md)。说明适用条件、实际做法和验证观察，更正时关联原条目。草稿只包含适合共享的观察，凭据、私有路径、会话和原始证据留在本地。若成员已在当前项目启用自动分享，下次运行本地 Dreaming 时个人助手会按已保存的检查设置处理待分享草稿。回复末尾给出可打开的草稿路径，成员也可以回到 SuperWiki 桌面的「待分享」，点「刷新」后选择该标题，编辑、核对目标仓库、确认分享。
 
 分享可复用的 Skill 时，在 `.superwiki/drafts/<skill-id>/` 准备 `SKILL.md` 和所需配套文件，预览整个目录。成员确认后，分享的文件进入自己在团队库的 `wiki/members/<login>/inbox/`。

@@ -1,10 +1,12 @@
+import { join } from 'node:path';
+import { reviewExperienceConflicts } from './experience-conflicts.js';
 import { listenForCommands } from './curator-mailbox.js';
 import { repoSlug } from '@superwiki/core';
 import { dailySlot, kinds, taskSelection, readConfig, scheduleFor, validateWebhook } from './config.js';
 import { controlCurator } from './curator-control.js';
 import { curatorStatus, pollInterval, scheduleStatus } from './curator-status.js';
 import { acquire } from './worker-process.js';
-import { ensureState, storeJson, type Options, type Status, type Task } from './state.js';
+import { ensureState, readJson, storeJson, type Options, type Status, type Task } from './state.js';
 import { makeHost } from './github.js';
 import { generateReviewSkill, knownReviewTarget, reviewSkillStatus } from './review-skill.js';
 import { dream } from './dreaming.js';
@@ -175,7 +177,18 @@ export async function runCurator(repoInput: string, opts: Options = {}): Promise
             : undefined;
       }
       previous = enabled;
+      const hadItems = items.pending;
       errors.push(...(await items.drain(status, () => stopped)));
+      if (
+        (tasks.includes('submission') || hadItems) &&
+        (await readJson<{ open?: boolean }>(join(dir.root, 'experience-conflicts.json')))?.open
+      ) {
+        try {
+          await reviewExperienceConflicts(repo, opts);
+        } catch (error) {
+          errors.push((error as Error).message);
+        }
+      }
       if (errors.length) {
         status.lastError = [...new Set(errors)].join('\n').slice(0, 4000);
         if (!opts.once) console.error(new Date().toISOString(), status.lastError);

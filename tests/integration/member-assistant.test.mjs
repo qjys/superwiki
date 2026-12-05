@@ -3,12 +3,19 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdtemp, mkdir, readFile, writeFile, readdir, realpath, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, mkdir, readFile, writeFile, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import {
+  collectorService,
+  rollout,
+  exampleExperience,
+  jsonl,
+  output,
+} from './fixtures/collector-service.mjs';
 import { installGh } from './fixtures/install-gh.mjs';
 import {
   configAt,
@@ -112,8 +119,10 @@ test('后台助手整理、分享预览、轮询和签名事件、版本检查�
   const bin = path.join(temp, 'bin');
   const repo = 'example/team-wiki';
   const bare = path.join(temp, 'remote.git');
+  const model = await collectorService(t);
   const env = {
     ...process.env,
+    ...model.env,
     PATH: bin + path.delimiter + process.env.PATH,
     GH_STATE: path.join(temp, 'gh.json'),
     SUPERWIKI_MEMBER_HOME: path.join(temp, 'assistants'),
@@ -399,6 +408,7 @@ test('后台助手整理、分享预览、轮询和签名事件、版本检查�
   assert.equal(failedScan.config.enabled, false);
   await save(stored);
   assert.equal((await status()).progress.lastReview, undefined);
+  const session = await rollout(path.join(env.CODEX_HOME, 'sessions', 'session.jsonl'), project);
   await call('assistant', 'review');
   const dreamed = await until((s) => !s.taskBusy.review && s.progress.lastReview);
   assert.equal(dreamed.progress.lastSync, afterOnce.progress.lastSync);
@@ -421,21 +431,25 @@ test('后台助手整理、分享预览、轮询和签名事件、版本检查�
   );
   const workerProgress = path.join(stateDir, 'worker-review', 'progress.json');
   const progress = JSON.parse(await readFile(workerProgress, 'utf8'));
+  // Only the session changes between the manual file command and the scheduled run.
+  assert.equal((await call('collect', session)).status, 'unchanged');
+  await appendFile(session, jsonl([output('late-test', '补测检查点成功')]));
+  model.responses.push({ ...exampleExperience, rollout_summary: '# 恢复前先核对检查点\n\n补测检查点成功。' });
   await writeFile(workerProgress, JSON.stringify({ ...progress, lastRun: '2025-01-02T00:00:00Z' }));
   await call('assistant', 'enable');
   await until((s) => s.progress.lastReview > '2025-01-03');
-  assert.match((await status()).progress.result, /资料无变化/);
-  assert.equal(
-    (await readFile(env.CALLS, 'utf8'))
-      .trim()
-      .split(/\s+/)
-      .filter((x) => x === 'review').length,
-    1,
-  );
-  assert.equal((await readdir(path.join(project, '.superwiki/drafts'))).length, 1);
+  assert.match((await status()).progress.result, /1 份经验草稿/);
+  assert.equal(model.requests.length, 2);
+  const collected = await call('collect', session);
+  assert.equal(collected.status, 'unchanged');
+  assert.equal(model.requests.length, 2);
+  assert.match(await readFile(collected.draftPath, 'utf8'), /补测检查点成功/);
+  assert.equal(collected.changeSets[0].files[0], path.basename(collected.draftPath));
+  assert.equal((await readdir(path.dirname(collected.draftPath))).filter((f) => f.endsWith('.md')).length, 1);
   await call('assistant', 'disable');
 
   const draftDir = path.join(project, '.superwiki/drafts');
+  await mkdir(draftDir, { recursive: true });
   await writeFile(path.join(draftDir, 'allowed.md'), '# 经验证的流程');
   await writeFile(path.join(draftDir, 'held.md'), '# 模拟敏感内容');
   await call('assistant', 'configure', '--auto-share', 'on');
@@ -446,7 +460,7 @@ test('后台助手整理、分享预览、轮询和签名事件、版本检查�
   assert.equal((await call('draft', 'list')).drafts.length, 3);
   await call('assistant', 'review');
   await until((s) => !s.taskBusy.review && s.progress.result.includes('held 未通过'));
-  assert.equal(Object.keys((await store()).pulls).length, 3);
+  assert.equal(Object.keys((await store()).pulls).length, 3, (await status()).progress.result);
   assert.equal((await call('draft', 'list')).drafts.length, 1);
   await call('assistant', 'configure', '--sensitive-check', 'off');
   await call('assistant', 'review');

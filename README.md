@@ -88,7 +88,7 @@ superwiki project join owner/team-wiki
 在桌面工作台打开已加入团队 Wiki 的本地项目，进入「我的工作 → 个人助手」。每位成员都可以开启自己的个人助手。设置按本地检出和成员账号保存，默认关闭。「个人助手」旁的绿色圆点表示本机正在运行个人助手，红色表示本机未运行或暂时无法读取状态。悬停可查看具体状态。先确认页面顶部的项目目录，并确保本机的 Agent CLI 能执行任务、`gh` 已登录接入该 Wiki 的成员账号。
 
 1. **同步个人记忆**。在项目的主仓库目录接入 Wiki。在「个人助手 → 同步记忆」点「立即同步」即可执行一次。自动同步默认关闭，可单独开启并设置时间。完整的个人 `memory_summary.md`（包括其他项目的线索）和工作目录匹配主仓的会话摘要会进入本人 inbox 的 `memory/`。会话摘要保留会话 ID、更新时间和正文，省略头部的本机工作目录与原始日志路径。每轮变化合成一个 PR，待归档的 PR 会继续接收更新。相同内容不重复提交，源文件消失时保留团队副本。
-2. **本地 Dreaming**。点「立即整理」可让本地 Agent 结合项目记忆、代码和工作记录提炼可复用的经验，生成的草稿可在「待分享」中编辑。定时整理在资料有变化时运行，手动整理可随时重新检查。默认只保存草稿，勾选「整理后自动分享草稿」后，整理任务会按「分享前检查」设置提交待分享草稿和 Skill。记忆同步只处理已有摘要。
+2. **本地 Dreaming**。点「立即整理」或运行 `superwiki assistant review`，个人助手会发现本项目新增或续写的 Codex 会话，逐条提取经验。首次查看最近七天更新的会话，此后从上次成功整理的时间开始。定时整理使用同一流程。生成的 Markdown 出现在「待分享」，勾选「整理后自动分享草稿」后，助手按已保存的分享前检查设置投稿。
 3. **处理团队提问**。在「回复团队提问」选择「每天」、「定时任务」或「GitHub Webhook」，打开「自动跟进提问」开关即开始跟进。点「立即检查」可随时检查一次。助手先检查仍分派给当前成员的开放问题及讨论，仅在需要准备新版本回复时，在项目目录启动只读 Agent 核对依据。在「个人助手 → 待确认的提问回复」直接查看各 Issue 的草稿，点「查看原讨论」，编辑预览，可先「保存编辑」、选择「略过此版」，或「确认回复原 Issue」。选择「存为待分享材料」可将这份回复连同来源保存为本地草稿。发送前会再次核对账号、分派和讨论版本。讨论已更新时点「立即检查」取得新草稿，提问者或维护者核对结果后关闭 Issue。
 4. **关闭和恢复**。各任务可独立启停。关闭最后一项时，助手自动停止。每项任务均可单独保存设置，打开开关时会应用该卡片上的设置。若想一起暂停，点顶部的「关闭个人助手」，下次开启时会沿用已保存的任务设置。已有草稿仍可预览。也可以在系统托盘的 SuperWiki 菜单中选择要关闭的项目助手。关闭桌面窗口后，已开启的助手继续工作；电脑睡眠期间暂停，唤醒后补查到期任务。重启电脑后，打开工作台即可恢复已登记且开启的助手，或从项目目录运行 `superwiki assistant enable`。
 
@@ -117,6 +117,31 @@ superwiki assistant disable
 CLI 选择 Webhook 时，在本地环境设置 `SUPERWIKI_MEMBER_WEBHOOK_SECRET`，运行 `superwiki assistant configure --bounty-mode webhook --port 8788`。CLI 分享沿用下文的 `draft preview` 和 `draft publish`。回复团队提问时，用 `assistant status --json` 预览条目的 `number`、`version` 和 `body`，把确认的回复正文保存为文件，执行 `superwiki assistant reply --issue <编号> --revision <version> --body-file <回复文件>`。
 
 ## 分享经验
+
+在任意目录都可以用 Codex 会话文件采集个人经验。
+
+```sh
+superwiki collect "/path/to/rollout.jsonl"
+```
+
+命令固定输出 JSON。拿到单文件结果后，可以在对应代码项目里预览和投稿。
+
+```sh
+superwiki draft preview "<上一步返回的 draftPath>"
+superwiki draft publish "<同一个 draftPath>"
+```
+
+启动 CLI 或桌面助手前，在其环境中设置 `SUPERWIKI_COLLECTOR_BASE_URL`（支持 Responses API 的服务根地址，包括所需的 `/v1` 前缀）、`SUPERWIKI_COLLECTOR_MODEL` 和 `SUPERWIKI_COLLECTOR_API_KEY`。会话文件可以使用相对或绝对路径。Collector 优先使用会话工作目录的项目绑定，然后查找同一 Git 仓库的其他工作树，最后按 Git 远端查找本机通过 `superwiki project join` 登记的检出。只有能确定唯一目标时才采集。找不到绑定或有多个可能目标时，错误 JSON 会写入标准错误。
+
+Collector 在本地按优先级筛选并脱敏，将用户发言、答复和执行证据放进一次模型请求。模型最多返回一篇经验。生成的 Markdown 带有 Codex 会话标识，能确认 GitHub 代码仓库时也附上仓库链接，供 Curator 判断归属。请求使用 [Codex Memory V2 输入模板](https://github.com/openai/codex/blob/ad9d659a8491fc5169a00dcf7b7e6ca8a87adf69/codex-rs/memories/write/templates/memories/stage_one_input_v2.md)和 [SuperWiki 经验提取提示词](assets/collector/stage_one_system_v2.md)。
+
+成员可以直接克隆个人 fork。接入和采集时，SuperWiki 从 GitHub 读取并缓存源仓的仓库 ID，同一团队的成员 fork 共用一个代码项目。经验标出实际开发仓和会话头记录的起始提交；成员 Inbox 由本地 Wiki 绑定决定。首次跨 fork 选择另一个检出时还会核对当前 GitHub 账号。断网时可使用已核实的归属和成员绑定；首次离线且没有仓库元数据时，已绑定的原检出仍可保存标为待核实的经验。已有目录和独立下游仓的登记方法见[团队 Wiki 格式](docs/wiki-format.md#代码仓库与领域经验)。
+
+提取有结果时，Personal Experience Manager 比对当前成员在本项目中的已归档经验和本地待分享内容。它可以查询旧文、Git 历史和相关会话的脱敏证据。重复的测试会跳过；新证据可以补入一篇或多篇旧文。若双方实测仍有冲突，或需要人选择项目策略，输出会单列待决问题。整篇候选独立新增且引用均来自候选本身时，程序保留 Extractor 的标题和正文，避免把案例经过扩大成通用要求。候选先保存在本机，Manager 中断可直接重试。候选和调查记录可在项目的 `.superwiki/state/` 中核对。
+
+`collect` 返回的 `changeSets` 列出改动的文件和理由，`conflicts` 列出可独立分享的争议。单文件另有可编辑的 `draftPath`。用 `superwiki draft preview <变更组ID>` 查看整组旧文、改稿和来源，确认后用 `superwiki draft publish <变更组ID>` 提交一个 PR。投稿前程序复核当前成员目录和本地文件；差异有变化时需再预览。文件命令结束在本地，个人助手按成员的自动分享设置执行。
+
+已归档的本人经验可在原路径修订；查看原投稿时使用归档提交的固定链接。Curator 会调查已分享的争议，通过裁决 PR 听取成员或维护者意见，按回复修改同一 PR，再由人审核合并。维护者可运行 `superwiki curator conflicts --repo <owner/wiki>` 立即处理。
 
 在桌面「待分享」点「生成经验模版」，即可新建本地草稿。填写经验标题、适用场景、做法和验证结果后，可以预览分享，确认后才会创建分享 PR。
 

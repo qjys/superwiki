@@ -33,6 +33,7 @@ import {
 
 import { desktopPrompt, onboardingOptions } from './onboarding.js';
 import { prepareMember } from './member-profile.js';
+import { rememberProjectLocation } from './project-locations.js';
 
 const labels = [
   ['bounty', '007F85', '团队知识缺口和证据征集'],
@@ -242,7 +243,7 @@ export async function join(projectDir: string, input: string, readOnly = false) 
   const candidate = repoSlug(input);
   const state = await checked(root, '.superwiki/state/join.lock');
   await excludeLocal(root);
-  return locked(state, async () => {
+  const result = await locked(state, async () => {
     const config = await checked(root, '.superwiki/config.json');
     const prior = await readJson<{ formatVersion?: number; repo?: string; memberLogin?: string }>(config);
     if (prior && (prior.formatVersion !== 1 || prior.repo?.toLowerCase() !== candidate.toLowerCase())) {
@@ -277,4 +278,6 @@ export async function join(projectDir: string, input: string, readOnly = false) 
     await writeJson(config, { repo, formatVersion: 1, memberLogin });
     return { ...project, memberLogin, memberDir, snapshot };
   });
+  await rememberProjectLocation(root);
+  return result;
 }

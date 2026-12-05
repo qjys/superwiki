@@ -2,6 +2,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   assetsRoot,
+  CodeRepositories,
   repositoryFileUrl,
   commitGitTree,
   git,
@@ -10,12 +11,14 @@ import {
   writeGitTree,
 } from '@superwiki/core';
 import { runCodex } from './agent.js';
+import { reviewExperienceConflicts } from './experience-conflicts.js';
 import { checkout } from './repository.js';
 import { discussion } from './bounty.js';
 import type { Host } from './github.js';
 import { digest, readJson, storeJson } from './state.js';
 import { snapshot, inlinePages, type BlobEntry } from './dream-snapshot.js';
 import { dreamEdits, type Decision, type Outcome, type Reads } from './dream-edits.js';
+import { dreamRepositories, bindDreamDirectories, dreamRepositoryIndex } from './dream-repositories.js';
 
 export interface DreamReport {
   commit: string;
@@ -28,6 +31,7 @@ interface Checkpoint extends DreamReport {
   issueVersions: Record<number, string>;
   issueListing: string;
   formatVersion: string;
+  repositoryPolicy?: string;
 }
 interface Publication {
   base: string;
@@ -45,6 +49,8 @@ export async function readDreamReport(root: string) {
 }
 const string = { type: 'string' };
 const strings = { type: 'array', items: string };
+const policyVersion = (directories: Map<number, string>) =>
+  digest([...directories].sort(([a], [b]) => a - b));
 function rows(properties: Record<string, unknown>) {
   return {
     type: 'array',
@@ -90,6 +96,8 @@ async function run(repo: string, root: string, host: DreamHost, decide: typeof a
   const meta = await host.meta(),
     ref = 'refs/heads/' + meta.default_branch;
   const head = await checkout(dir, meta);
+  if (await git(dir, ['ls-tree', head, '--', 'curator/conflicts']))
+    await reviewExperienceConflicts(repo, { stateDir: join(root, '..', '..') });
   // The durable intent precedes both remote writes. A lost success response is reconciled by commit and marker.
   async function finish(job: Publication, remote: string) {
     if (remote === job.base && job.commit !== remote) {
@@ -153,6 +161,9 @@ async function run(repo: string, root: string, host: DreamHost, decide: typeof a
   const input = await snapshot(dir, base);
   const formatVersion = input.files.get('wiki/project/format.md')!.oid;
   const formatChanged = Boolean(saved && saved.formatVersion !== formatVersion);
+  const policy = await dreamRepositoryIndex(dir, input.files);
+  const repositoryPolicy = policyVersion(policy.directories);
+  const policyChanged = !!saved && (saved.repositoryPolicy ?? policyVersion(new Map())) !== repositoryPolicy;
   const issueVersions: Record<number, string> = { ...saved?.issueVersions };
   const changedIssues = new Set<number>();
   const discussions: {
@@ -185,6 +196,7 @@ async function run(repo: string, root: string, host: DreamHost, decide: typeof a
   const pending = [...new Set([...input.sources.keys(), ...Object.keys(records)])].filter(
     (p) =>
       input.sources.get(p)?.version !== records[p]?.version ||
+      (policyChanged && records[p]?.outcome.status === 'waiting') ||
       records[p]?.issues?.some((n) => changedIssues.has(n)) ||
       saved?.remaining?.includes(p),
   );
@@ -201,10 +213,18 @@ async function run(repo: string, root: string, host: DreamHost, decide: typeof a
       saved.discussionVersion !== discussionVersion ||
       saved.issueListing !== issueListing
     )
-      await storeJson(file, { ...result, sources: records, issueVersions, issueListing, formatVersion });
+      await storeJson(file, {
+        ...result,
+        sources: records,
+        issueVersions,
+        issueListing,
+        formatVersion,
+        repositoryPolicy,
+      });
     return result;
   }
   const queue = [...pending];
+  const repositories = new CodeRepositories();
   const summaries: string[] = [];
   do {
     const current = base === head && !summaries.length ? input : await snapshot(dir, base);
@@ -219,6 +239,8 @@ async function run(repo: string, root: string, host: DreamHost, decide: typeof a
     }
     const affectedPages = batch.flatMap((p) => records[p]?.outcome.pages ?? []);
     const pages = await inlinePages(dir, current.files, batch, affectedPages);
+    const currentPolicy = current === input ? policy : await dreamRepositoryIndex(dir, current.files);
+    const code = await dreamRepositories(dir, current.files, batch, pages, repositories, currentPolicy);
     const sourceURL = repositoryFileUrl(repo, base, '');
     const reads: Reads = new Map();
     const decision = await decide(
@@ -228,6 +250,7 @@ async function run(repo: string, root: string, host: DreamHost, decide: typeof a
         files: [...current.files.keys()],
         pages,
         pending: batch,
+        codeRepositories: code.origins,
         removed: batch.filter((p) => !current.sources.has(p)),
         formatChanged,
         affectedPages,
@@ -245,6 +268,7 @@ async function run(repo: string, root: string, host: DreamHost, decide: typeof a
       sourceURL,
       discussions,
     });
+    const adoptedDirectories = bindDreamDirectories(code, decision, edits);
     for (const q of decision.questions)
       if (
         !q.title?.trim() ||
@@ -299,6 +323,7 @@ async function run(repo: string, root: string, host: DreamHost, decide: typeof a
       issueVersions,
       issueListing,
       formatVersion,
+      repositoryPolicy: policyVersion(adoptedDirectories),
     };
     const resolved = [...confirmedIssues].filter(
       (n) =>

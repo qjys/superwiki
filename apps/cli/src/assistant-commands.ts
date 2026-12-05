@@ -78,7 +78,7 @@ export const assistantCommands = [
   }),
   ...(
     [
-      ['review', 'assistant review', '运行本地 Dreaming，整理项目经验草稿'],
+      ['review', 'assistant review', '从项目新增或续写的 Codex 会话整理个人经验'],
       ['sync', 'assistant sync-memory', '同步个人记忆'],
       ['scan', 'assistant scan', '检查分派给我的问题'],
     ] as const

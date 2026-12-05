@@ -5,14 +5,19 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { compileWindowsFixture } from '../integration/fixtures/install-gh.mjs';
+import { collectorService, rollout } from '../integration/fixtures/collector-service.mjs';
 import { desktopFixture, prepareWorkspace } from './desktop-fixture.mjs';
 
 test(
-  'Windows 个人助手显示 CLI 参数错误，并能关闭卡在整理中的 CLI',
+  'Windows 个人助手能重试会话采集、预览经验，并关闭卡在分享检查中的 CLI',
   { skip: process.platform !== 'win32' },
   async (t) => {
     const fixture = await desktopFixture(t);
     await prepareWorkspace(fixture);
+    const model = await collectorService(t);
+    Object.assign(fixture.env, model.env);
+    await rollout(path.join(fixture.env.CODEX_HOME, 'sessions', 'review.jsonl'), fixture.project);
+    model.responses.push(503);
     const state = path.join(fixture.temp, 'codex-state');
     fixture.env.SUPERWIKI_TEST_CODEX_STATE = state;
     fixture.env.CODEX_HOME = path.join(fixture.temp, 'codex-home');
@@ -43,7 +48,22 @@ test(
         .getByRole('region', { name: '本地 Dreaming' })
         .locator('details.assistant-task-error');
       await error.locator('summary').click({ timeout: 15000 });
-      assert.match(await error.innerText(), /unexpected argument '--output-schema'/);
+      assert.match(await error.innerText(), /503/);
+      await button('立即整理').click();
+      await page.getByText(/已准备 1 份经验草稿/).waitFor();
+      assert.equal(model.requests.length, 2);
+      await button('预览草稿 PR').click();
+      await button('预览分享').click();
+      assert.match(
+        await page.getByTestId('preview-body').innerText(),
+        /恢复前先核对检查点[\s\S]*fixture-thread/,
+      );
+      await button('继续编辑').click();
+      await button('个人助手').click();
+      await page.getByLabel('整理后自动分享草稿').check();
+      await button('保存整理设置').click();
+      await button('立即整理').click();
+      await page.getByText(/unexpected argument '--output-schema'/).waitFor();
 
       await writeFile(state + '.hold', '');
       await button('立即整理').click();

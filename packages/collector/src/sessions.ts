@@ -1,0 +1,216 @@
+import { createReadStream } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { createZstdDecompress } from 'node:zlib';
+import { createHash, type Hash } from 'node:crypto';
+import { gitRemoteId, sha } from '@superwiki/core';
+
+export type RecordValue = Record<string, unknown>;
+export function record(value: unknown): RecordValue {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as RecordValue) : {};
+}
+
+const maxLine = 1024 * 1024;
+async function* lines(path: string, signal?: AbortSignal, limit?: number, prefix?: Hash) {
+  const size = (await stat(path)).size;
+  if (!size) return;
+  const raw = createReadStream(path, { end: size - 1, signal });
+  const source = path.endsWith('.zst') ? raw.pipe(createZstdDecompress()) : raw;
+  raw.on('error', (error) => source.destroy(error));
+  let chunks: Buffer[] = [],
+    length = 0,
+    end = 0;
+  try {
+    for await (const buf of source as AsyncIterable<Buffer>) {
+      let start = 0;
+      while (start < buf.length) {
+        const newline = buf.indexOf(10, start);
+        const part = buf.subarray(start, newline < 0 ? buf.length : newline + 1);
+        length += part.length;
+        end += part.length;
+        if (limit !== undefined && end > limit) throw Error('Codex 历史边界不在完整记录结尾。');
+        prefix?.update(part);
+        if (length <= maxLine) chunks.push(part);
+        else chunks = [];
+        if (newline < 0) break;
+        yield { data: chunks.length ? Buffer.concat(chunks) : null, end, complete: true };
+        if (end === limit) return;
+        length = 0;
+        chunks = [];
+        start = newline + 1;
+      }
+    }
+    if (limit !== undefined && end !== limit) throw Error('Codex 历史前缀不完整。');
+    if (length) yield { data: chunks.length ? Buffer.concat(chunks) : null, end, complete: false };
+  } finally {
+    source.destroy();
+    raw.destroy();
+  }
+}
+
+interface Header {
+  threadId: string;
+  sessionId: string;
+  cwd: string;
+  remote: string | null;
+  branch: string;
+  commit: string | null;
+  ordinal: number;
+  inherited: number;
+  prefixBytes: number;
+  historyThreadId: string;
+}
+export interface SessionFile {
+  path: string;
+  meta: Header;
+  mtime: number;
+}
+
+export async function readSessionFile(path: string, signal?: AbortSignal): Promise<SessionFile> {
+  if (!/\.jsonl(?:\.zst)?$/i.test(path)) throw Error('请指定 Codex .jsonl 或 .jsonl.zst 会话文件。');
+  const info = await stat(path);
+  if (!info.isFile()) throw Error('Codex 会话路径必须是文件。');
+  for await (const line of lines(path, signal)) {
+    let event: RecordValue = {};
+    try {
+      event = record(JSON.parse(line.data?.toString('utf8').replace(/^\uFEFF/, '') ?? ''));
+    } catch {
+      break;
+    }
+    const p = record(event.payload),
+      g = record(p.git);
+    const id = p.id,
+      session = p.session_id ?? id;
+    const valid = (v: unknown): v is string => typeof v === 'string' && /^[a-z\d_-]{1,128}$/i.test(v);
+    if (event.type !== 'session_meta' || !valid(id) || !valid(session) || typeof p.cwd !== 'string') break;
+    const base = record(p.history_base),
+      ordinal = Number(event.ordinal ?? 0);
+    if (
+      p.history_base &&
+      (!valid(base.thread_id) ||
+        !Number.isSafeInteger(ordinal) ||
+        ordinal <= 0 ||
+        base.end_ordinal_exclusive !== ordinal ||
+        !Number.isSafeInteger(base.end_byte_offset) ||
+        Number(base.end_byte_offset) <= 0)
+    )
+      throw Error('Codex 续写历史的边界无效。');
+    return {
+      path: resolve(path),
+      mtime: info.mtimeMs,
+      meta: {
+        threadId: id,
+        sessionId: session,
+        cwd: p.cwd,
+        remote: gitRemoteId(g.repository_url),
+        commit: sha(g.commit_hash) ? g.commit_hash : null,
+        branch: typeof g.branch === 'string' ? g.branch : '',
+        ordinal: p.history_base ? ordinal : 0,
+        // Only the first segment of a fork inherits a different conversation. Later
+        // resumptions can name an earlier physical segment of this same logical thread.
+        prefixBytes:
+          base.thread_id !== id && p.forked_from_ordinal_exclusive === ordinal
+            ? 0
+            : Number(base.end_byte_offset ?? 0),
+        historyThreadId: typeof base.thread_id === 'string' ? base.thread_id : '',
+        inherited: Number(p.forked_from_ordinal_exclusive ?? 0),
+      },
+    };
+  }
+  throw Error('文件缺少有效的 Codex session_meta 会话头。');
+}
+
+async function* files(dir: string, recursive: boolean, signal?: AbortSignal): AsyncGenerator<string> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  for (const entry of entries) {
+    signal?.throwIfAborted();
+    const path = join(dir, entry.name);
+    if (recursive && entry.isDirectory()) yield* files(path, true, signal);
+    else if (entry.isFile() && /\.jsonl(?:\.zst)?$/i.test(entry.name)) yield path;
+  }
+}
+export async function* codexFiles(signal?: AbortSignal) {
+  const home = process.env.SUPERWIKI_CODEX_TRACE_HOME || process.env.CODEX_HOME || join(homedir(), '.codex');
+  for (const folder of ['sessions', 'archived_sessions']) yield* files(join(home, folder), true, signal);
+}
+
+async function history(file: SessionFile, signal?: AbortSignal) {
+  const chain = [{ file, limit: undefined as number | undefined }];
+  if (!file.meta.prefixBytes) return chain;
+  const candidates: SessionFile[] = [];
+  const paths = new Set<string>();
+  for await (const path of files(dirname(file.path), false, signal)) paths.add(path);
+  for await (const path of codexFiles(signal)) if (path.includes(file.meta.threadId)) paths.add(path);
+  paths.delete(file.path);
+  for (const path of paths) {
+    const other = await readSessionFile(path, signal).catch(() => null);
+    if (other?.meta.threadId === file.meta.threadId && other.meta.sessionId === file.meta.sessionId)
+      candidates.push(other);
+  }
+  for (let child = file; child.meta.prefixBytes;) {
+    let parent: SessionFile | undefined,
+      prefixHash = '';
+    for (const other of candidates
+      .filter((p) => {
+        if (p.meta.ordinal >= child.meta.ordinal) return false;
+        const reference = child.meta.historyThreadId;
+        if (reference === child.meta.threadId) return true;
+        const name = basename(p.path).replace(/\.jsonl(?:\.zst)?$/i, '');
+        return name.endsWith('-' + child.meta.threadId + '_' + reference);
+      })
+      .sort((a, b) => b.meta.ordinal - a.meta.ordinal)) {
+      if (parent && parent.meta.ordinal !== other.meta.ordinal) break;
+      const hash = createHash('sha256');
+      let ordinal = other.meta.ordinal - 1;
+      try {
+        for await (const row of lines(other.path, signal, child.meta.prefixBytes, hash)) {
+          ordinal++;
+          if (
+            row.end === child.meta.prefixBytes &&
+            row.data &&
+            JSON.parse(row.data.toString()).ordinal !== ordinal
+          )
+            throw Error('Codex 历史记录序号不连续。');
+        }
+      } catch {
+        signal?.throwIfAborted();
+        continue;
+      }
+      if (ordinal !== child.meta.ordinal - 1) continue;
+      const digest = hash.digest('hex');
+      if (parent && digest !== prefixHash) throw Error('同一 Codex 线程存在不一致的历史前缀。');
+      parent = other;
+      prefixHash = digest;
+    }
+    if (!parent) throw Error('缺少 Codex 续写引用的历史分段，请同时提供原始归档。');
+    chain.unshift({ file: parent, limit: child.meta.prefixBytes });
+    child = parent;
+  }
+  return chain;
+}
+
+export async function* sessionEvents(file: SessionFile, signal?: AbortSignal) {
+  for (const part of await history(file, signal)) {
+    let lineNumber = 0;
+    for await (const line of lines(part.file.path, signal, part.limit)) {
+      lineNumber++;
+      if (!line.data || lineNumber === 1) continue;
+      const text = line.data.toString('utf8').trim();
+      if (!text) continue;
+      let row: RecordValue;
+      try {
+        row = record(JSON.parse(text));
+      } catch {
+        if (!line.complete) break;
+        throw Error('Codex JSONL 第 ' + lineNumber + ' 行格式无效。');
+      }
+      if (file.meta.inherited && typeof row.ordinal === 'number' && row.ordinal < file.meta.inherited)
+        continue;
+      yield row;
+    }
+  }
+}
