@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { binding, findBinding, git, local, locked, readJson, writeJson, type Project } from '@superwiki/core';
+import { binding, local, locked, readJson, writeJson, type Project } from '@superwiki/core';
 export { redact as redactExperienceText } from './privacy.js';
 export { listDrafts, readDraft, saveDraft, preview, previewForPublish, publish } from './personal-drafts.js';
 import { manageCandidate, outcome } from './personal-store.js';
 import { ledgerPath, readLedger } from './personal-catalog.js';
 import { extract } from './model.js';
 import { renderSession } from './render.js';
-import { codexFiles, localDirectory, projectMatcher, readSessionFile, type SessionFile } from './sessions.js';
+import { codexFiles, projectMatcher, readSessionFile, sessionProject, type SessionFile } from './sessions.js';
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 interface Progress {
@@ -127,19 +127,10 @@ async function collectBound(
   });
 }
 
-export async function collectSession(projectDir: string | undefined, path: string, signal?: AbortSignal) {
+export async function collectSession(path: string, signal?: AbortSignal) {
   const file = await readSessionFile(path, signal);
-  const cwd = process.cwd();
-  const boundHere =
-    !projectDir && (await git(cwd, ['rev-parse', '--is-inside-work-tree']).catch(() => null))
-      ? await findBinding(cwd)
-      : null;
-  const directory = projectDir ?? localDirectory(file.meta.cwd);
-  if (!boundHere && !directory) throw Error('无法从会话定位本地代码项目，请使用 --project 指定检出。');
-  const project = boundHere ?? (await binding(directory!));
-  const identity = await projectMatcher(project.projectDir);
-  if (!(await identity.matches(file.meta))) throw Error('Codex 会话与绑定的代码项目不匹配。');
-  return collectBound(project, file, identity.remote, signal);
+  const { project, remote } = await sessionProject(file.meta);
+  return collectBound(project, file, remote, signal);
 }
 
 export async function collectRecentSessions(projectDir: string, since: string, signal?: AbortSignal) {

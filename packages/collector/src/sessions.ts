@@ -1,11 +1,19 @@
 import { createReadStream } from 'node:fs';
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createZstdDecompress } from 'node:zlib';
 import { createHash, type Hash } from 'node:crypto';
-import { git } from '@superwiki/core';
+import {
+  findBinding,
+  git,
+  gitRemoteId,
+  knownProjectLocations,
+  projectRemote,
+  SuperWikiError,
+  type Project,
+} from '@superwiki/core';
 
 export type RecordValue = Record<string, unknown>;
 export function record(value: unknown): RecordValue {
@@ -67,14 +75,6 @@ export interface SessionFile {
   mtime: number;
 }
 
-function remoteId(value: unknown) {
-  if (typeof value !== 'string') return null;
-  const url = URL.parse(value.trim().replace(/^(?:[^@/:]+@)?([\w.-]+):([^/\\].*)$/, 'ssh://$1/$2'));
-  if (!url?.hostname || !['ssh:', 'https:', 'http:', 'git:'].includes(url.protocol)) return null;
-  const path = url.pathname.replace(/\.git\/?$/i, '').replace(/\/$/, '');
-  return url.host.toLowerCase() + (url.hostname === 'github.com' ? path.toLowerCase() : path);
-}
-
 export async function readSessionFile(path: string, signal?: AbortSignal): Promise<SessionFile> {
   if (!/\.jsonl(?:\.zst)?$/i.test(path)) throw Error('请指定 Codex .jsonl 或 .jsonl.zst 会话文件。');
   const info = await stat(path);
@@ -111,7 +111,7 @@ export async function readSessionFile(path: string, signal?: AbortSignal): Promi
         threadId: id,
         sessionId: session,
         cwd: p.cwd,
-        remote: remoteId(g.repository_url),
+        remote: gitRemoteId(g.repository_url),
         branch: typeof g.branch === 'string' ? g.branch : '',
         ordinal: p.history_base ? ordinal : 0,
         // Only the first segment of a fork inherits a different conversation. Later
@@ -131,11 +131,11 @@ export async function readSessionFile(path: string, signal?: AbortSignal): Promi
 async function codeIdentity(dir: string) {
   const [common, remote] = await Promise.all([
     git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
-    git(dir, ['config', '--get', 'remote.origin.url']).catch(() => null),
+    projectRemote(dir),
   ]);
-  return { common: await realpath(resolve(dir, common)), remote: remoteId(remote) };
+  return { common: await realpath(resolve(dir, common)), remote };
 }
-export function localDirectory(hint: string) {
+function localDirectory(hint: string) {
   if (hint.startsWith('file://')) {
     const url = URL.parse(hint);
     if (!url || (url.host && url.host !== 'localhost')) return null;
@@ -148,6 +148,52 @@ export function localDirectory(hint: string) {
   if (process.platform === 'win32') hint = hint.replace(/^\/mnt\/([a-z])\//i, '$1:/');
   return isAbsolute(hint) ? hint : null;
 }
+
+async function uniqueBinding(dirs: string[], remote: string | null, common?: string) {
+  let found: { project: Project; remote: string | null } | undefined;
+  for (const dir of new Set(dirs)) {
+    const identity = await codeIdentity(dir).catch(() => null);
+    if (!identity || (common && identity.common !== common) || (remote && identity.remote !== remote))
+      continue;
+    const project = await findBinding(dir);
+    if (!project || relative(project.projectDir, await realpath(dir)) !== '') continue;
+    if (found && found.project.projectDir !== project.projectDir)
+      throw new SuperWikiError(
+        'INVALID_ARGUMENT',
+        '同一代码仓库有多个已接入的检出，无法确定成员 Inbox。请在会话原检出接入对应的团队 Wiki。',
+      );
+    found = { project, remote: identity.remote };
+  }
+  return found;
+}
+
+export async function sessionProject(meta: Header) {
+  const cwd = localDirectory(meta.cwd);
+  const identity = cwd ? await codeIdentity(cwd).catch(() => null) : null;
+  const remote = meta.remote ?? identity?.remote ?? null;
+  if (cwd && identity) {
+    if (meta.remote && identity.remote && meta.remote !== identity.remote)
+      throw new SuperWikiError('INVALID_ARGUMENT', 'Codex 会话记录的代码仓库与原工作目录的当前仓库不匹配。');
+    const project = await findBinding(cwd);
+    if (project) return { project, remote: identity.remote };
+    const list = await git(cwd, ['worktree', 'list', '--porcelain', '-z']);
+    const dirs = list
+      .split('\0')
+      .filter((field) => field.startsWith('worktree '))
+      .map((field) => field.slice(9));
+    const linked = await uniqueBinding(dirs, remote, identity.common);
+    if (linked) return linked;
+  }
+  if (remote) {
+    const registered = await uniqueBinding(await knownProjectLocations(remote), remote);
+    if (registered) return registered;
+  }
+  throw new SuperWikiError(
+    'PROJECT_NOT_JOINED',
+    '未找到这条 Codex 会话所属代码项目的 Wiki 绑定。请在该项目的本地检出执行 superwiki project join <owner/wiki> 后重试。',
+  );
+}
+
 export async function projectMatcher(dir: string) {
   const identity = await codeIdentity(dir);
   const cache = new Map<string, boolean>();

@@ -62,6 +62,7 @@ export {
 } from './activity.js';
 export type { Snapshot } from './knowledge.js';
 export { binding, findBinding, local, locked, readJson, writeJson, type Project } from './local.js';
+export { gitRemoteId, knownProjectLocations, projectRemote } from './project-locations.js';
 export type { Draft, Preview } from './drafts.js';
 export type { Submission } from './submission-state.js';
 export type { Activity, ActivityItem } from './activity.js';

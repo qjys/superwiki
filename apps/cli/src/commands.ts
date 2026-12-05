@@ -9,18 +9,9 @@ export const commands = [
   defineCommand({
     name: 'collect',
     argument: '<Codex会话文件>',
-    description: '从一条 Codex 会话提取个人经验到本地成员 Inbox',
-    run: ({ values, argument }) => collectSession(values.project, argument),
-    format: (result) =>
-      [
-        '会话 ' + result.threadId + ' · ' + result.status,
-        result.reason,
-        result.draftPath,
-        ...result.changeSets.map((s) => s.id + '  ' + s.files.join('、')),
-        ...result.conflicts.map((c) => c.id + '  ' + c.question),
-      ]
-        .filter(Boolean)
-        .join('\n'),
+    description: '按 Codex 会话所属项目采集个人经验，以 JSON 返回结果',
+    globalFlags: ['help', 'version'],
+    run: ({ argument }) => collectSession(argument),
   }),
   ...reviewSkillCommands,
   ...projectCommands,

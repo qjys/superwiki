@@ -60,7 +60,7 @@ test('Manager 在本人目录内调查、合并和拆分，多文改动与待决
     message('assistant', '环境 B 的 UID 为 2002。'),
   ]);
   model.managerResponses.push(503);
-  await assert.rejects(collectSession(project, file), /503/);
+  await assert.rejects(collectSession(file), /503/);
   const seen = model.requests.length;
   model.managerResponses.push(
     () => ({
@@ -112,7 +112,7 @@ test('Manager 在本人目录内调查、合并和拆分，多文改动与待决
       );
     },
   );
-  const result = await collectSession(project, file);
+  const result = await collectSession(file);
   assert.equal(model.requests.length, seen);
   assert.equal(result.draftPath, null);
   assert.equal(result.conflicts.length, 1);
@@ -125,11 +125,11 @@ test('Manager 在本人目录内调查、合并和拆分，多文改动与待决
   assert.doesNotMatch(local.body, /长期|始终打印/);
   assert.equal((await listDrafts(project)).length, 2);
   assert.equal(await readFile(path.join(inbox, 'setup.md'), 'utf8'), setup);
-  assert.equal((await collectSession(project, file)).status, 'unchanged');
+  assert.equal((await collectSession(file)).status, 'unchanged');
   const second = await rollout(path.join(project, 'two.jsonl'), project, 'mount-two');
   model.responses.push({ rollout_summary: summary, rollout_slug: 'mount-check' });
   model.managerResponses.push((i) => finish([], [], '同一次测试的转述，已保留在 ' + i.documents[0].ref));
-  const duplicate = await collectSession(project, second);
+  const duplicate = await collectSession(second);
   assert.equal(duplicate.status, 'skipped');
   assert.match(duplicate.reason, /doc-/);
   assert.equal((await listDrafts(project)).length, 2);
@@ -158,7 +158,7 @@ test('Manager 在本人目录内调查、合并和拆分，多文改动与待决
       op('retract', bad.ref, '旧命令已撤回', '', e),
     ]);
   });
-  const revised = await collectSession(project, third);
+  const revised = await collectSession(third);
   assert.equal(revised.changeSets[0].files.length, 3);
   const combined = await readDraft(project, revised.changeSets[0].id);
   assert.match(combined.body, /已撤回/);
@@ -211,7 +211,7 @@ test('另一设备新增不同文件名的同义经验后，旧预览不能投�
   const m = await collectorService(t);
   Object.assign(process.env, m.env);
   const f = await rollout(path.join(tmp, 'actual.jsonl'), project, 'cross-device');
-  const r = await collectSession(project, f),
+  const r = await collectSession(f),
     v = await previewForPublish(project, r.draftPath);
   const baseline = await readFile(r.draftPath, 'utf8');
   await writeFile(r.draftPath, baseline + '\n成员附注：此处只在环境 A 实测。\n');
@@ -316,7 +316,7 @@ test('完整的新候选沿用 Extractor 原文，Manager 不能用同一次观�
     ]),
   );
   const file = await rollout(path.join(project, 'scope.jsonl'), project, 'actual-scope'),
-    result = await collectSession(project, file);
+    result = await collectSession(file);
   const text = await readFile(result.draftPath, 'utf8');
   assert.match(text, /本次补救/);
   assert.doesNotMatch(text, /以后每次/);

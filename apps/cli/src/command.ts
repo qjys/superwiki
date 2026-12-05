@@ -41,6 +41,11 @@ export function parse(args: string[]) {
     throw new SuperWikiError('INVALID_ARGUMENT', cause.message, { cause });
   }
 }
+export function usesJsonOutput(args: string[]) {
+  // Identify the command even when strict parsing will report an argument error.
+  const { values, positionals } = parseArgs({ args, options, allowPositionals: true, strict: false });
+  return values.json === true || positionals[0] === 'collect';
+}
 type Values = ReturnType<typeof parse>['values'];
 type Flag = keyof Values;
 export type Context = { project: string; values: Values; argument: string };
@@ -49,6 +54,7 @@ interface CommandHelp {
   description: string;
   argument?: string;
   flags?: readonly Flag[];
+  globalFlags?: readonly Flag[];
 }
 
 export interface Command extends CommandHelp {

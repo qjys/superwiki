@@ -118,21 +118,26 @@ CLI 选择 Webhook 时，在本地环境设置 `SUPERWIKI_MEMBER_WEBHOOK_SECRET`
 
 ## 分享经验
 
-已有 Codex 会话文件时，在已接入 Wiki 的代码项目里执行：
+在任意目录都可以用 Codex 会话文件采集个人经验。
 
 ```sh
-superwiki collect /path/to/rollout.jsonl --json
+superwiki collect "/path/to/rollout.jsonl"
+```
+
+命令固定输出 JSON。拿到单文件结果后，可以在对应代码项目里预览和投稿。
+
+```sh
 superwiki draft preview "<上一步返回的 draftPath>"
 superwiki draft publish "<同一个 draftPath>"
 ```
 
-启动 CLI 或桌面助手前，在其环境中设置 `SUPERWIKI_COLLECTOR_BASE_URL`（支持 Responses API 的服务根地址，包括所需的 `/v1` 前缀）、`SUPERWIKI_COLLECTOR_MODEL` 和 `SUPERWIKI_COLLECTOR_API_KEY`。文件路径可相对于当前目录，也可指向项目外的绝对路径。用 `--project <代码项目目录>` 指定已绑定的检出。会话来自另一代码项目时会报错。
+启动 CLI 或桌面助手前，在其环境中设置 `SUPERWIKI_COLLECTOR_BASE_URL`（支持 Responses API 的服务根地址，包括所需的 `/v1` 前缀）、`SUPERWIKI_COLLECTOR_MODEL` 和 `SUPERWIKI_COLLECTOR_API_KEY`。会话文件可以使用相对或绝对路径。Collector 优先使用会话工作目录的项目绑定，然后查找同一 Git 仓库的其他工作树，最后按 Git 远端查找本机通过 `superwiki project join` 登记的检出。只有能确定唯一目标时才采集。找不到绑定或有多个可能目标时，错误 JSON 会写入标准错误。
 
 Collector 在本地按优先级筛选并脱敏，将用户发言、答复和执行证据放进一次模型请求。模型最多返回一篇经验。生成的 Markdown 带有 Codex 会话标识，能确认 GitHub 代码仓库时也附上仓库链接，供 Curator 判断归属。请求使用 [Codex Memory V2 输入模板](https://github.com/openai/codex/blob/ad9d659a8491fc5169a00dcf7b7e6ca8a87adf69/codex-rs/memories/write/templates/memories/stage_one_input_v2.md)和 [SuperWiki 经验提取提示词](assets/collector/stage_one_system_v2.md)。
 
 提取有结果时，Personal Experience Manager 比对当前成员在本项目中的已归档经验和本地待分享内容。它可以查询旧文、Git 历史和相关会话的脱敏证据。重复的测试会跳过；新证据可以补入一篇或多篇旧文。若双方实测仍有冲突，或需要人选择项目策略，输出会单列待决问题。整篇候选独立新增且引用均来自候选本身时，程序保留 Extractor 的标题和正文，避免把案例经过扩大成通用要求。候选先保存在本机，Manager 中断可直接重试。候选和调查记录可在项目的 `.superwiki/state/` 中核对。
 
-`collect --json` 的 `changeSets` 列出改动的文件和理由，`conflicts` 列出可独立分享的争议。单文件另有可编辑的 `draftPath`。用 `superwiki draft preview <变更组ID>` 查看整组旧文、改稿和来源，确认后用 `superwiki draft publish <变更组ID>` 提交一个 PR。投稿前程序复核当前成员目录和本地文件；差异有变化时需再预览。文件命令结束在本地，个人助手按成员的自动分享设置执行。
+`collect` 返回的 `changeSets` 列出改动的文件和理由，`conflicts` 列出可独立分享的争议。单文件另有可编辑的 `draftPath`。用 `superwiki draft preview <变更组ID>` 查看整组旧文、改稿和来源，确认后用 `superwiki draft publish <变更组ID>` 提交一个 PR。投稿前程序复核当前成员目录和本地文件；差异有变化时需再预览。文件命令结束在本地，个人助手按成员的自动分享设置执行。
 
 已归档的本人经验可在原路径修订；查看原投稿时使用归档提交的固定链接。Curator 会调查已分享的争议，通过裁决 PR 听取成员或维护者意见，按回复修改同一 PR，再由人审核合并。维护者可运行 `superwiki curator conflicts --repo <owner/wiki>` 立即处理。
 

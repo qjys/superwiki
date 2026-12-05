@@ -1,4 +1,5 @@
 import { installGh } from './fixtures/install-gh.mjs';
+import { collectorService, jsonl, message } from './fixtures/collector-service.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -29,6 +30,7 @@ test('CLI 与 core 在独立检出中完成入库、离线读取、确认版本�
     GH_STATE: path.join(work, 'host.json'),
     GH_BARE: bare,
     SUPERWIKI_TEST_REPO: repo,
+    SUPERWIKI_PROJECTS_HOME: path.join(work, 'joined-projects'),
     SUPERWIKI_INSTALL_URL: 'https://github.com/' + repo + '/blob/main/INSTALL.md',
   };
   const cmd = async (cwd, file, args) => (await run(file, args, { cwd, env })).stdout.trim();
@@ -56,6 +58,70 @@ test('CLI 与 core 在独立检出中完成入库、离线读取、确认版本�
   const initialized = await call(a, 'wiki', 'init', repo);
   assert.match(initialized.prompt, /example\/team-wiki/);
   assert.equal(initialized.repo, repo);
+  await t.test('采集按会话找到已接入的检出，区分工作树、同源多份绑定与过期位置', async (t) => {
+    const model = await collectorService(t);
+    const remote = 'https://github.com/example/collector-source.git';
+    const checkout = path.join(work, 'source'),
+      copy = path.join(work, 'source-copy');
+    const worktree = path.join(work, 'linked'),
+      moved = path.join(work, 'no-longer-here');
+    for (const dir of [checkout, copy]) {
+      await git(work, 'init', '-q', dir);
+      await git(dir, 'remote', 'add', 'origin', 'git@github.com:example/collector-source.git');
+    }
+    await call(checkout, 'project', 'join', repo);
+    const session = path.join(work, 'routing.jsonl');
+    async function collect(cwd, id) {
+      await writeFile(
+        session,
+        jsonl([
+          { type: 'session_meta', payload: { id, cwd, git: { repository_url: remote } } },
+          message('user', '核对一次项目归属'),
+        ]),
+      );
+      const result = await run(process.execPath, [cli, 'collect', session], {
+        cwd: copy,
+        env: { ...env, ...model.env },
+      });
+      assert.equal(result.stderr, '');
+      return JSON.parse(result.stdout);
+    }
+    const inbox = path.join(checkout, '.superwiki', 'members', 'demo', 'inbox');
+    assert.equal(path.dirname((await collect(moved, 'moved')).draftPath), inbox);
+    await call(copy, 'project', 'join', repo);
+    await git(
+      checkout,
+      '-c',
+      'user.name=test',
+      '-c',
+      'user.email=test@example.org',
+      'commit',
+      '--allow-empty',
+      '-qm',
+      'fixture',
+    );
+    await git(checkout, 'worktree', 'add', '-q', '--detach', worktree);
+    for (const [cwd, id] of [
+      [worktree, 'linked'],
+      [checkout, 'exact'],
+    ]) {
+      const { draftPath } = await collect(cwd, id);
+      assert.equal(path.relative(checkout, draftPath).split(path.sep)[0], '.superwiki');
+    }
+    const calls = model.requests.length;
+    await assert.rejects(collect(moved, 'moved'), (err) => {
+      assert.match(JSON.parse(err.stderr).error, /多个已接入的检出/);
+      return true;
+    });
+    await git(copy, 'remote', 'set-url', 'origin', 'https://github.com/example/different');
+    assert.equal((await collect(moved, 'moved')).status, 'unchanged');
+    await git(checkout, 'remote', 'remove', 'origin');
+    await assert.rejects(collect(moved, 'moved'), (err) => {
+      assert.equal(JSON.parse(err.stderr).code, 'PROJECT_NOT_JOINED');
+      return true;
+    });
+    assert.equal(model.requests.length, calls);
+  });
   const first = await git(bare, 'rev-parse', 'main');
   assert.deepEqual((await git(bare, 'ls-tree', '-r', '--name-only', first, '--', 'wiki')).split('\n'), [
     'wiki/index.md',

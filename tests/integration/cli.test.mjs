@@ -31,6 +31,15 @@ test('未安装全局 CLI 也可显示使用说明和稳定的 JSON 错误', () 
   const help = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' });
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /superwiki curator run/);
+  const collect = spawnSync(process.execPath, [cli, 'collect', '--help'], { encoding: 'utf8' });
+  assert.match(collect.stdout, /collect <Codex会话文件>.*JSON/);
+  assert.doesNotMatch(collect.stdout, /--project|--json/);
+  for (const args of [['collect'], ['collect', '--unknown'], ['--project', '.', 'collect', 'bad.jsonl']]) {
+    const failed = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+    assert.equal(failed.status, 1);
+    assert.equal(failed.stdout, '');
+    assert.equal(JSON.parse(failed.stderr).code, 'INVALID_ARGUMENT');
+  }
   const detail = spawnSync(process.execPath, [cli, 'help', 'project', 'join'], { encoding: 'utf8' });
   assert.equal(detail.status, 0, detail.stderr);
   assert.match(detail.stdout, /--read-only/);

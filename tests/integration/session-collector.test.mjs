@@ -38,12 +38,20 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
     path.join(state, 'config.json'),
     JSON.stringify({ formatVersion: 1, repo: 'example/test-wiki', memberLogin: 'member' }),
   );
+  await mkdir(path.join(elsewhere, '.superwiki'));
+  await writeFile(
+    path.join(elsewhere, '.superwiki', 'config.json'),
+    JSON.stringify({ formatVersion: 1, repo: 'example/other-wiki', memberLogin: 'other' }),
+  );
   const model = await collectorService(t),
-    env = { ...process.env, ...model.env, CODEX_HOME: path.join(root, 'codex-home') };
+    env = {
+      ...process.env,
+      ...model.env,
+      CODEX_HOME: path.join(root, 'codex-home'),
+      SUPERWIKI_PROJECTS_HOME: path.join(root, 'locations'),
+    };
   const run = async (...args) =>
-    JSON.parse(
-      (await exec(process.execPath, [cli, 'collect', ...args, '--json'], { env, cwd: root })).stdout,
-    );
+    JSON.parse((await exec(process.execPath, [cli, 'collect', ...args], { env, cwd: elsewhere })).stdout);
   const file = await rollout(path.join(root, 'test.jsonl'), project, 'real-thread', [
     message('user', '<environment_context>discard-environment</environment_context>'),
     { type: 'event_msg', payload: { type: 'user_message', message: 'unique-correction' } },
@@ -54,7 +62,7 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
     command('safe', 'verify-checkpoint'),
     output('safe', 'checkpoint passed; token=fixture-sensitive-content'),
   ]);
-  const runs = await Promise.all([run('test.jsonl', '--project', project), run(file)]);
+  const runs = await Promise.all([run(path.relative(elsewhere, file)), run(file)]);
   const result = runs.find((r) => r.status === 'created');
   assert.equal(runs.filter((r) => r.status === 'unchanged').length, 1);
   assert.equal(result.sessionId, 'real-thread');
@@ -83,9 +91,31 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
   await appendFile(file, jsonl([{ type: 'event_msg', payload: { type: 'token_count' } }]));
   assert.equal((await run(file)).status, 'unchanged');
   assert.equal(model.requests.length, 1);
-  await assert.rejects(run(file, '--project', elsewhere));
-  const foreign = await rollout(path.join(root, 'foreign.jsonl'), elsewhere);
-  await assert.rejects(run(foreign, '--project', project), /不匹配/);
+  assert.deepEqual(await readdir(path.join(elsewhere, '.superwiki')), ['config.json']);
+  await assert.rejects(run(file, '--project', elsewhere), (err) => {
+    assert.equal(err.stdout, '');
+    assert.equal(JSON.parse(err.stderr).code, 'INVALID_ARGUMENT');
+    return true;
+  });
+  const foreign = path.join(root, 'foreign.jsonl');
+  await writeFile(
+    foreign,
+    jsonl([
+      {
+        type: 'session_meta',
+        payload: {
+          id: 'mismatch',
+          cwd: project,
+          git: { repository_url: 'https://github.com/example/foreign' },
+        },
+      },
+    ]),
+  );
+  await assert.rejects(run(foreign), (err) => {
+    assert.equal(err.stdout, '');
+    assert.match(JSON.parse(err.stderr).error, /不匹配/);
+    return true;
+  });
   assert.equal(model.requests.length, 1);
 
   await appendFile(file, jsonl([output('retest', 'new evidence 2')]));
@@ -257,7 +287,7 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
     thirdPath,
     segment(14, 'storage-two', Buffer.byteLength(resumedPrefix), 'latest own event'),
   );
-  await run(thirdPath, '--project', project);
+  await run(thirdPath);
   const forkInput = model.requests
     .at(-1)
     .body.input.map((x) => x.content[0].text)
@@ -265,7 +295,7 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
   assert.match(forkInput, /first own event[\s\S]+second own event[\s\S]+latest own event/);
   const count = model.requests.length;
   await writeFile(thirdPath, segment(14, 'unknown-segment', Buffer.byteLength(resumedPrefix), 'unrelated'));
-  await assert.rejects(run(thirdPath, '--project', project), /缺少 Codex 续写引用的历史分段/);
+  await assert.rejects(run(thirdPath), /缺少 Codex 续写引用的历史分段/);
   assert.equal(model.requests.length, count);
 });
 
