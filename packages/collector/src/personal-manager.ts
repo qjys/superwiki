@@ -210,7 +210,7 @@ export async function decide(
     )) as unknown as Decision;
     try {
       if (
-        !value.reason?.trim() ||
+        typeof value.reason !== 'string' ||
         !Array.isArray(value.edits) ||
         !Array.isArray(value.queries) ||
         !Array.isArray(value.conflicts) ||
@@ -229,6 +229,7 @@ export async function decide(
         continue;
       }
       if (value.phase !== 'finish' || value.queries.length) throw Error('Manager 需要明确结束调查。');
+      if (!value.reason.trim()) throw Error('Manager 完成时需要说明合入或跳过的理由。');
       const seen = new Set<string>();
       for (const e of value.edits) {
         verify(e.evidence);

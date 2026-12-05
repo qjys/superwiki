@@ -65,12 +65,17 @@ test('Manager 在本人目录内调查、合并和拆分，多文改动与待决
   model.managerResponses.push(
     () => ({
       phase: 'inspect',
-      reason: '核对当前会话中的 UID',
+      reason: '',
       queries: [{ kind: 'session', ref: 'mount-one', query: '2002', offset: 0 }],
       edits: [],
       conflicts: [],
     }),
     (i) => {
+      assert.ok(i.investigation[0].result.text.includes('2002'));
+      return finish([], [], '');
+    },
+    (i) => {
+      assert.match(i.correction, /合入或跳过的理由/);
       assert.ok(!JSON.stringify(i).includes('other-member-private'));
       const docs = i.documents,
         old = docs.find((d) => d.text === setup),
