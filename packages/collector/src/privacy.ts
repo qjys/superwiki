@@ -18,11 +18,14 @@ export function redact(text: string) {
   let safe = text.replace(/\b(https?|ssh):\/\/[^\s"'<>|\x60)\]]+/gi, (value) => {
     const url = URL.parse(value);
     if (!url) return '[redacted]';
-    if (!url.username && !url.password && !url.search && !url.hash) return value;
+    const safeAnchor =
+      url.hostname === 'github.com' &&
+      /^#(?:L\d+(?:-L\d+)?|issuecomment-\d+|discussion_r\d+)$/.test(url.hash);
+    if (!url.username && !url.password && !url.search && (!url.hash || safeAnchor)) return value;
     url.username = '';
     url.password = '';
     url.search = '';
-    url.hash = '';
+    if (!safeAnchor) url.hash = '';
     return url.href;
   });
   for (const pattern of privateText) safe = safe.replace(pattern, '[redacted]');

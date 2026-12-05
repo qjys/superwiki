@@ -10,6 +10,10 @@ import {
   memberInbox,
   codexMemoryEntry,
   isMemorySubmission,
+  personalPage,
+  experienceBranch,
+  checkConflict,
+  conflictPath,
   checkWikiPath,
   InvalidWikiTree,
 } from '@superwiki/core';
@@ -89,6 +93,53 @@ export async function archivePath(dir: string, pr: Pull, base: string) {
   const changes = (await git(dir, ['diff', '--no-renames', '--name-status', '-z', parent, head])).split('\0');
   changes.pop();
   const paths = changes.filter((_, i) => i % 2 === 1);
+  const managed = experienceBranch.exec(branch.id);
+  if (managed) {
+    const id = managed[1],
+      login = branch.login.toLowerCase();
+    if (
+      !paths.length ||
+      (await git(dir, ['rev-parse', head + '^{tree}'])).slice(0, 12) !== branch.id.slice(-12)
+    )
+      return;
+    const dispute = id.startsWith('pc-');
+    try {
+      if (dispute) {
+        const path = conflictPath(login, id);
+        if (
+          paths.length !== 1 ||
+          paths[0] !== path ||
+          changes[0] !== 'A' ||
+          (await git(dir, ['ls-tree', base, '--', path]))
+        )
+          return;
+        if (!/^100644 blob /.test(await git(dir, ['ls-tree', head, '--', path]))) return;
+        const bytes = await gitBytes(dir, ['show', head + ':' + path]);
+        if (bytes.length > 240000) return;
+        checkConflict(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), login, id);
+        return path;
+      }
+      if (await git(dir, ['diff', '--name-only', parent, base, '--', memberInbox(login)])) return;
+      for (let i = 0; i < paths.length; i++) {
+        const path = paths[i];
+        if (personalPage(login, posix.basename(path)) !== path || !['A', 'M'].includes(changes[i * 2]))
+          return;
+        if (!/^100644 blob /.test(await git(dir, ['ls-tree', head, '--', path]))) return;
+        const bytes = await gitBytes(dir, ['show', head + ':' + path]);
+        if (
+          !bytes.length ||
+          bytes.length > 240000 ||
+          bytes.includes(0) ||
+          !new TextDecoder('utf-8', { fatal: true }).decode(bytes).trim()
+        )
+          return;
+      }
+      await readWikiTree(dir, head);
+      return paths[0];
+    } catch {
+      return;
+    }
+  }
   if (isMemorySubmission(branch.id)) {
     const entryPath = codexMemoryEntry(branch.login, paths);
     if (!entryPath || changes.some((status, i) => i % 2 === 0 && !['A', 'M'].includes(status))) return;

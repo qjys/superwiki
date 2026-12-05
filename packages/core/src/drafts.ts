@@ -17,6 +17,8 @@ import { currentLogin, gitBytes } from './adapters.js';
 import { markdownTitle, memberInbox, validWikiSegment } from './wiki-format.js';
 
 export interface Draft {
+  readOnly?: boolean;
+  memberEdit?: boolean;
   id: string;
   file: string;
   body: string;
@@ -28,6 +30,14 @@ interface SkillFile {
   bytes: Buffer;
 }
 export interface Preview extends Draft {
+  base?: string | null;
+  changes?: {
+    path: string;
+    before: string | null;
+    localBefore?: string;
+    after: string | null;
+    reason: string;
+  }[];
   projectDir: string;
   repo: string;
   hash: string;

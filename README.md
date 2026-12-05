@@ -130,7 +130,11 @@ superwiki draft publish "<同一个 draftPath>"
 
 Collector 在本地按优先级筛选并脱敏，将用户发言、答复和执行证据放进一次模型请求。模型最多返回一篇经验。生成的 Markdown 带有 Codex 会话标识，能确认 GitHub 代码仓库时也附上仓库链接，供 Curator 判断归属。请求使用 [Codex Memory V2 输入模板](https://github.com/openai/codex/blob/ad9d659a8491fc5169a00dcf7b7e6ca8a87adf69/codex-rs/memories/write/templates/memories/stage_one_input_v2.md)和 [SuperWiki 经验提取提示词](assets/collector/stage_one_system_v2.md)。
 
-成功时 `draftPath` 指向 `.superwiki/members/<login>/inbox/` 中可编辑的 Markdown，空结果的路径为 `null`。同一有效输入再次采集会复用进度。追加证据后可更新原草稿，成员已编辑或已分享的原件会保留，新增材料另存为补充投稿。文件命令结束在本地，查看预览后再执行投稿。
+提取有结果时，Personal Experience Manager 比对当前成员在本项目中的已归档经验和本地待分享内容。它可以查询旧文、Git 历史和相关会话的脱敏证据。重复的测试会跳过；新证据可以补入一篇或多篇旧文。若双方实测仍有冲突，或需要人选择项目策略，输出会单列待决问题。整篇候选独立新增且引用均来自候选本身时，程序保留 Extractor 的标题和正文，避免把案例经过扩大成通用要求。候选先保存在本机，Manager 中断可直接重试。候选和调查记录可在项目的 `.superwiki/state/` 中核对。
+
+`collect --json` 的 `changeSets` 列出改动的文件和理由，`conflicts` 列出可独立分享的争议。单文件另有可编辑的 `draftPath`。用 `superwiki draft preview <变更组ID>` 查看整组旧文、改稿和来源，确认后用 `superwiki draft publish <变更组ID>` 提交一个 PR。投稿前程序复核当前成员目录和本地文件；差异有变化时需再预览。文件命令结束在本地，个人助手按成员的自动分享设置执行。
+
+已归档的本人经验可在原路径修订；查看原投稿时使用归档提交的固定链接。Curator 会调查已分享的争议，通过裁决 PR 听取成员或维护者意见，按回复修改同一 PR，再由人审核合并。维护者可运行 `superwiki curator conflicts --repo <owner/wiki>` 立即处理。
 
 在桌面「待分享」点「生成经验模版」，即可新建本地草稿。填写经验标题、适用场景、做法和验证结果后，可以预览分享，确认后才会创建分享 PR。
 

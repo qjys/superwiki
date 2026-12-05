@@ -9,11 +9,9 @@ import {
   currentLogin,
   getProject,
   github,
-  listDrafts,
-  preview,
-  publish,
   createAssistantDraft,
 } from '@superwiki/core';
+import { listDrafts, preview, publish } from '@superwiki/collector';
 import { codexCommand } from './agent.js';
 import { digest } from './runtime-files.js';
 import { configAt, changeReplies, repliesAt, type MemberPaths } from './member-state.js';
@@ -160,6 +158,10 @@ export async function sharePending(p: MemberPaths, signal: AbortSignal) {
         selection.pr?.login.toLowerCase() !== p.project.memberLogin?.toLowerCase()
       )
         throw Error('项目或分享账号已变化');
+      if (selection.memberEdit) {
+        outcomes.push(draft.id + ' 保留了成员手改，请在待分享中核对差异');
+        continue;
+      }
       if (policy.sensitiveCheck) {
         if (selection.files?.some((file) => file.text === undefined)) {
           outcomes.push(draft.id + ' 含无法检查的附件，已留在待分享');
@@ -172,6 +174,7 @@ export async function sharePending(p: MemberPaths, signal: AbortSignal) {
             pr: selection.pr,
             body: selection.body,
             files: selection.files,
+            changes: selection.changes,
           });
         const verdict = await runAgent(
           p,

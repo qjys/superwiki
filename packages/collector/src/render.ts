@@ -76,13 +76,10 @@ interface Row {
   fallback: boolean;
 }
 
-export async function renderSession(file: SessionFile, signal?: AbortSignal) {
-  const rows: Row[] = [];
+async function* safeRows(file: SessionFile, signal?: AbortSignal) {
   const blocked = new Set<string>(),
     questions = new Map<string, string>();
-  let used = 0,
-    head = 0,
-    turn = '';
+  let turn = '';
   for await (const event of sessionEvents(file, signal)) {
     const p = record(event.payload),
       kind = String(p.type ?? '');
@@ -136,13 +133,54 @@ export async function renderSession(file: SessionFile, signal?: AbortSignal) {
           ...(p.exit_code !== undefined ? { exit_code: p.exit_code } : {}),
         };
     } else continue;
-    const size = bytes(JSON.stringify(p)) + 1;
-    const text =
-      '[' +
-      tier +
-      ']\n' +
-      trimMiddle(JSON.stringify(safeValue(payload)), tier === 'tool' && pair ? 7904 : 9904) +
-      '\n';
+    yield {
+      tier,
+      size: bytes(JSON.stringify(p)) + 1,
+      pair,
+      fallback,
+      payload: JSON.stringify(safeValue(payload)),
+    };
+  }
+}
+/** Absolute character offsets in the redacted stream. Query the middle of long outputs before budgeting. */
+export async function readSessionEvidence(
+  file: SessionFile,
+  offset: number,
+  query: string,
+  signal?: AbortSignal,
+) {
+  let cursor = 0,
+    output = '',
+    start = offset,
+    found = !query;
+  for await (const row of safeRows(file, signal)) {
+    const text = '[' + row.tier + ']\n' + row.payload + '\n',
+      end = cursor + text.length;
+    if (end > offset) {
+      if (!found) {
+        const match = text.toLowerCase().indexOf(query.toLowerCase(), Math.max(0, offset - cursor));
+        if (match >= 0) {
+          start = Math.max(offset, cursor + match - 300);
+          found = true;
+        }
+      }
+      if (found) {
+        const from = Math.max(0, start - cursor);
+        output += text.slice(from, from + 12000 - output.length);
+        if (output.length === 12000) return { text: output, offset: start, next: start + output.length };
+      }
+    }
+    cursor = end;
+  }
+  return found ? { text: output, offset: start, next: null } : { found: false };
+}
+export async function renderSession(file: SessionFile, signal?: AbortSignal) {
+  const rows: Row[] = [];
+  let used = 0,
+    head = 0;
+  for await (const row of safeRows(file, signal)) {
+    const { tier, size, pair, fallback } = row;
+    const text = '[' + tier + ']\n' + trimMiddle(row.payload, tier === 'tool' && pair ? 7904 : 9904) + '\n';
     rows.push({ tier, text, size, pair, fallback });
     used += size;
     while (used > recentBytes && head < rows.length) used -= rows[head++].size;

@@ -1,6 +1,7 @@
 import { app, clipboard, dialog, Menu, shell } from 'electron';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import * as personal from '@superwiki/collector';
 import * as core from '@superwiki/core';
 import { askKnowledge, memberStatus, resumeMember } from '@superwiki/curator';
 import { activityRefreshMs } from '../shared.js';
@@ -64,9 +65,9 @@ function register() {
       revealDesktopUpdate: desktopUpdates.reveal,
       installDesktopUpdate: desktopUpdates.install,
       diagnostics: environmentDiagnostics,
-      drafts: () => core.listDrafts(current()),
+      drafts: () => personal.listDrafts(current()),
       createExampleDraft: async () => {
-        const draft = await core.saveDraft(
+        const draft = await personal.saveDraft(
           current(),
           'experience-' + randomUUID(),
           [
@@ -86,14 +87,14 @@ function register() {
         );
         return draft.file;
       },
-      draft: (file) => core.readDraft(current(), file),
+      draft: (file) => personal.readDraft(current(), file),
       save: async (file, body, previous) => {
         if (typeof previous !== 'string') throw Error('缺少草稿的原始版本，请重新载入草稿。');
-        await core.saveDraft(current(), file, body, previous);
+        await personal.saveDraft(current(), file, body, previous);
       },
       preview: async (file) => {
         const started = session.id;
-        const result = await core.preview(current(), file);
+        const result = await personal.preview(current(), file);
         checkSession(started);
         return shares.remember(result);
       },

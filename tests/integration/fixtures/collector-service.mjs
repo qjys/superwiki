@@ -9,16 +9,56 @@ export const exampleExperience = {
 
 export async function collectorService(t) {
   const requests = [],
-    responses = [];
+    responses = [],
+    managerRequests = [],
+    managerResponses = [];
   const server = createServer(async (req, res) => {
     const parts = [];
     for await (const part of req) parts.push(part);
-    requests.push({
+    const frame = {
       method: req.method,
       path: req.url,
       body: JSON.parse(Buffer.concat(parts).toString('utf8')),
-    });
-    const result = responses.shift() ?? exampleExperience;
+    };
+    const manager = frame.body.text.format.name === 'personal_experience_decision';
+    (manager ? managerRequests : requests).push(frame);
+    let result;
+    if (manager) {
+      const input = JSON.parse(frame.body.input.map((m) => m.content[0].text).join(''));
+      const next = managerResponses.shift();
+      if (next !== undefined) result = typeof next === 'function' ? next(input) : next;
+      else {
+        const candidate = input.candidate.markdown,
+          old = input.documents.find(
+            (d) =>
+              d.text.includes('Codex 会话 `' + input.candidate.session + '`') ||
+              input.directory.find((row) => row.id === d.ref)?.name.startsWith('experience-'),
+          ),
+          first = candidate.split('\n')[0];
+        const reason = '已核对会话与现有经验。';
+        result = {
+          phase: 'finish',
+          reason,
+          queries: [],
+          conflicts: [],
+          edits: old?.text.includes(candidate.trim())
+            ? []
+            : [
+                {
+                  action: old ? 'update' : 'create',
+                  target: old?.ref ?? 'new-1',
+                  title: first.replace(/^#\s*/, ''),
+                  reason,
+                  markdown: old ? old.text + '\n\n' + candidate : candidate,
+                  evidence: [
+                    { ref: 'candidate', quote: first },
+                    ...(old ? [{ ref: old.ref, quote: old.text.split('\n')[0] }] : []),
+                  ],
+                },
+              ],
+        };
+      }
+    } else result = responses.shift() ?? exampleExperience;
     if (typeof result === 'number') {
       res.writeHead(result);
       res.end();
@@ -42,6 +82,8 @@ export async function collectorService(t) {
   return {
     requests,
     responses,
+    managerRequests,
+    managerResponses,
     env: {
       SUPERWIKI_COLLECTOR_BASE_URL: 'http://127.0.0.1:' + server.address().port + '/v1',
       SUPERWIKI_COLLECTOR_MODEL: 'fixture-model',

@@ -10,6 +10,7 @@ import {
   writeGitTree,
 } from '@superwiki/core';
 import { runCodex } from './agent.js';
+import { reviewExperienceConflicts } from './experience-conflicts.js';
 import { checkout } from './repository.js';
 import { discussion } from './bounty.js';
 import type { Host } from './github.js';
@@ -90,6 +91,8 @@ async function run(repo: string, root: string, host: DreamHost, decide: typeof a
   const meta = await host.meta(),
     ref = 'refs/heads/' + meta.default_branch;
   const head = await checkout(dir, meta);
+  if (await git(dir, ['ls-tree', head, '--', 'curator/conflicts']))
+    await reviewExperienceConflicts(repo, { stateDir: join(root, '..', '..') });
   // The durable intent precedes both remote writes. A lost success response is reconciled by commit and marker.
   async function finish(job: Publication, remote: string) {
     if (remote === job.base && job.commit !== remote) {

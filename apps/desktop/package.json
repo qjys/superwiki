@@ -12,6 +12,7 @@
     "check": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
+    "@superwiki/collector": "workspace:*",
     "@superwiki/core": "workspace:*",
     "@superwiki/curator": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",

@@ -96,8 +96,8 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
   await assert.rejects(run(file), /格式/);
   assert.match(await readFile(result.draftPath, 'utf8'), /临时项目回放/);
   const update = await run(file);
-  assert.equal(update.status, 'updated');
-  assert.equal(update.draftPath, result.draftPath);
+  assert.equal(update.changeSets[0].files[0], path.basename(result.draftPath));
+  assert.match(await readFile(update.draftPath, 'utf8'), /临时项目回放[\s\S]+第二次验证/);
   assert.ok(
     model.requests
       .at(-1)
@@ -109,15 +109,17 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
   await appendFile(file, jsonl([output('retest', 'new evidence 3')]));
   model.responses.push({ ...exampleExperience, rollout_summary: '# 第三次复测\n\n增补结论。' });
   const supplement = await run(file);
-  assert.equal(supplement.status, 'created');
+  assert.equal(supplement.changeSets.length, 1);
   assert.notEqual(supplement.draftPath, update.draftPath);
   assert.equal(await readFile(update.draftPath, 'utf8'), '# 成员手动编辑\n');
-  assert.ok((await readFile(supplement.draftPath, 'utf8')).includes(path.basename(update.draftPath)));
+  assert.match(await readFile(supplement.draftPath, 'utf8'), /成员手动编辑/);
 
   const second = await rollout(path.join(root, 'empty.jsonl'), project, 'empty', []);
   const callsBeforeEmpty = model.requests.length;
   model.responses.push({ rollout_slug: '', rollout_summary: '' });
   assert.deepEqual(await run(second), {
+    changeSets: [],
+    conflicts: [],
     sessionId: 'empty',
     threadId: 'empty',
     status: 'empty',
@@ -127,7 +129,9 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
   assert.equal(before, callsBeforeEmpty + 1);
   assert.equal((await run(second)).status, 'unchanged');
   assert.equal(model.requests.length, before);
-  assert.equal((await readdir(path.dirname(supplement.draftPath))).length, 2);
+  assert.ok(
+    (await readdir(path.dirname(supplement.draftPath))).includes(path.basename(supplement.draftPath)),
+  );
 
   const collectorDir = path.join(state, 'state', 'collector');
   const progressKey = createHash('sha256')
@@ -151,7 +155,9 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
   assert.equal((await run(file)).draftPath, supplement.draftPath);
   assert.equal(model.requests.length, before);
   assert.equal(await readFile(supplement.draftPath, 'utf8'), '# 成员随后编辑了补充稿\n');
-  assert.equal((await readdir(path.dirname(supplement.draftPath))).length, 2);
+  assert.ok(
+    (await readdir(path.dirname(supplement.draftPath))).includes(path.basename(supplement.draftPath)),
+  );
 
   // After sharing, a new draft points to the archived file at a fixed revision.
   const commit = 'a'.repeat(40),
@@ -166,12 +172,13 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
   await appendFile(file, jsonl([output('fourth', 'more evidence')]));
   model.responses.push({ ...exampleExperience, rollout_summary: '# 第四次复测\n\n已归档的结论得到补充。' });
   const next = await run(file);
-  const pinned = 'https://github.com/example/test-wiki/blob/' + commit + '/' + archived;
-  assert.ok((await readFile(next.draftPath, 'utf8')).includes(pinned));
+  assert.equal(next.changeSets[0].files[0], path.basename(supplement.draftPath));
   await appendFile(file, jsonl([output('fifth', 'final evidence')]));
   model.responses.push({ ...exampleExperience, rollout_summary: '# 第五次复测\n\n补充最后一轮证据。' });
-  assert.equal((await run(file)).draftPath, next.draftPath);
-  assert.ok((await readFile(next.draftPath, 'utf8')).includes(pinned));
+  const finalUpdate = await run(file);
+  assert.equal(finalUpdate.changeSets[0].files[0], next.changeSets[0].files[0]);
+  assert.match(await readFile(finalUpdate.draftPath, 'utf8'), /第四次复测[\s\S]+第五次复测/);
+  assert.equal(next.changeSets[0].files[0], path.basename(supplement.draftPath));
 
   const header = {
     type: 'session_meta',

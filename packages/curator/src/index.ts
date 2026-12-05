@@ -1,3 +1,4 @@
+export { reviewExperienceConflicts } from './experience-conflicts.js';
 export { codexCommand } from './agent.js';
 export { processItem } from './process-item.js';
 export { signed, webhook } from './webhook.js';

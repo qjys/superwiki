@@ -1,18 +1,11 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import {
-  binding,
-  findBinding,
-  git,
-  local,
-  locked,
-  readJson,
-  saveCollectedDraft,
-  writeJson,
-  type CollectedDraft,
-  type Project,
-} from '@superwiki/core';
+import { binding, findBinding, git, local, locked, readJson, writeJson, type Project } from '@superwiki/core';
+export { redact as redactExperienceText } from './privacy.js';
+export { listDrafts, readDraft, saveDraft, preview, previewForPublish, publish } from './personal-drafts.js';
+import { manageCandidate, outcome } from './personal-store.js';
+import { ledgerPath, readLedger } from './personal-catalog.js';
 import { extract } from './model.js';
 import { renderSession } from './render.js';
 import { codexFiles, localDirectory, projectMatcher, readSessionFile, type SessionFile } from './sessions.js';
@@ -20,15 +13,21 @@ import { codexFiles, localDirectory, projectMatcher, readSessionFile, type Sessi
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 interface Progress {
   completed: Record<string, string | null>;
-  draft?: CollectedDraft;
-  summaryHash?: string;
-  pending?: { version: string; markdown: string; slug: string; target?: CollectedDraft };
+  pending?: {
+    version: string;
+    markdown: string;
+    slug: string;
+    source?: { session: string; thread: string; file: string; repo: string | null };
+  };
 }
 export interface Collection {
   sessionId: string;
   threadId: string;
-  status: 'created' | 'updated' | 'empty' | 'unchanged';
+  status: 'created' | 'updated' | 'empty' | 'unchanged' | 'skipped';
   draftPath: string | null;
+  changeSets: { id: string; files: string[]; reason: string }[];
+  conflicts: { id: string; question: string }[];
+  reason?: string;
 }
 async function collectBound(
   project: Project,
@@ -45,6 +44,8 @@ async function collectBound(
   const state = await local(project, 'state', 'collector', key + '.json');
   const inbox = await local(project, 'members', login, 'inbox');
   const result = (status: Collection['status'], id: string | null): Collection => ({
+    changeSets: [],
+    conflicts: [],
     sessionId,
     threadId,
     status,
@@ -60,32 +61,26 @@ async function collectBound(
       const now = await binding(project.projectDir);
       if (now.repo !== project.repo || now.memberLogin !== login)
         throw Error('采集期间项目绑定已改变，请重新执行。');
-      let status: Collection['status'] = 'empty',
-        dest: string | null = null;
-      if (markdown) {
-        const old = progress.draft,
-          summaryHash = hash(markdown);
-        if (summaryHash === progress.summaryHash && old) {
-          status = 'unchanged';
-          dest = old.id;
-        } else {
-          const id = old?.id ?? 'experience-' + hash(threadId).slice(0, 16) + '-' + slug.slice(0, 60);
-          progress.draft = await saveCollectedDraft(project, id, markdown, version, old, {
-            target: pending.target,
-            prepare: async (target) => {
-              pending.target = target;
-              await writeJson(state, progress);
+      const managed = markdown
+        ? await manageCandidate(
+            project,
+            {
+              key: hash(JSON.stringify([key, version])),
+              session: pending.source?.session ?? sessionId,
+              thread: pending.source?.thread ?? threadId,
+              version,
+              markdown,
+              slug,
+              file: pending.source?.file ?? file.path,
+              repo: pending.source ? pending.source.repo : (codeRepo ?? null),
             },
-          });
-          progress.summaryHash = summaryHash;
-          dest = progress.draft.id;
-          status = old?.id === dest ? 'updated' : 'created';
-        }
-      }
-      progress.completed[version] = dest;
+            signal,
+          )
+        : undefined;
+      progress.completed[version] = null;
       delete progress.pending;
       await writeJson(state, progress);
-      return result(status, dest);
+      return managed ? { threadId, sessionId, ...managed } : result('empty', null);
     }
     const resumed = progress.pending?.version;
     const recovered = progress.pending ? await finish() : undefined;
@@ -101,7 +96,13 @@ async function collectBound(
       ]),
     );
     if (resumed === version && recovered) return recovered;
-    if (Object.hasOwn(progress.completed, version)) return result('unchanged', progress.completed[version]);
+    if (Object.hasOwn(progress.completed, version)) {
+      const ledger = await readLedger(await ledgerPath(project)),
+        prior = ledger.runs[hash(JSON.stringify([key, version]))];
+      return prior
+        ? { threadId, sessionId, ...outcome(ledger, prior), status: 'unchanged' }
+        : result('unchanged', progress.completed[version]);
+    }
     const experience = await extract(file, rendered, signal);
     const source =
       '来源：Codex 会话 `' +
@@ -115,7 +116,12 @@ async function collectBound(
     const markdown = experience.summary
       ? experience.summary.trimEnd() + '\n\n' + source + repository + '\n'
       : '';
-    progress.pending = { version, markdown, slug: experience.slug };
+    progress.pending = {
+      version,
+      markdown,
+      slug: experience.slug,
+      source: { session: sessionId, thread: threadId, file: file.path, repo: codeRepo ?? null },
+    };
     await writeJson(state, progress);
     return finish();
   });

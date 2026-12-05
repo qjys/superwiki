@@ -95,7 +95,8 @@ export async function readSessionFile(path: string, signal?: AbortSignal): Promi
       ordinal = Number(event.ordinal ?? 0);
     if (
       p.history_base &&
-      (base.thread_id !== id ||
+      ((base.thread_id !== id &&
+        !(typeof base.thread_id === 'string' && p.forked_from_ordinal_exclusive === ordinal)) ||
         !Number.isSafeInteger(ordinal) ||
         ordinal <= 0 ||
         base.end_ordinal_exclusive !== ordinal ||
@@ -113,7 +114,8 @@ export async function readSessionFile(path: string, signal?: AbortSignal): Promi
         remote: remoteId(g.repository_url),
         branch: typeof g.branch === 'string' ? g.branch : '',
         ordinal: p.history_base ? ordinal : 0,
-        prefixBytes: Number(base.end_byte_offset ?? 0),
+        // The parent prefix of a fork belongs to a different session. Start at the fork's own events.
+        prefixBytes: base.thread_id && base.thread_id !== id ? 0 : Number(base.end_byte_offset ?? 0),
         inherited: Number(p.forked_from_ordinal_exclusive ?? 0),
       },
     };

@@ -98,7 +98,7 @@ function Editor({ draft }: { draft: Draft }) {
         className="draft-editor"
         aria-label="草稿正文"
         spellCheck={false}
-        readOnly={busy || publishing}
+        readOnly={draft.readOnly || busy || publishing}
         defaultValue={draft.body}
         onChange={() => {
           setStatus('正在保存…');
@@ -157,19 +157,40 @@ function Editor({ draft }: { draft: Draft }) {
               </p>
               <p>PR 说明　{preview.pr.body}</p>
               <p>
-                新增路径　<code>{preview.pr.path}</code>
+                投稿路径　<code>{preview.pr.path}</code>
               </p>
             </div>
           )}
           <p className="meta">
-            {preview.files ? '以下文件将一起提交到 GitHub。' : '以下为将提交到 GitHub 的完整 Markdown 正文。'}
+            {preview.changes?.some((c) => c.before !== null || !!c.localBefore)
+              ? '请核对各文件的原文与修订。'
+              : preview.files
+                ? '以下文件将一起提交到 GitHub。'
+                : '以下为将提交到 GitHub 的完整 Markdown 正文。'}
           </p>
           <pre className="preview-body" data-testid="preview-body">
-            {preview.files
-              ? preview.files
-                  .map((f) => f.path + '  (' + f.size + ' B)\n' + (f.text ?? 'SHA-256  ' + f.hash))
+            {preview.changes?.length &&
+            (preview.changes.length > 1 ||
+              preview.changes[0].before !== null ||
+              !!preview.changes[0].localBefore)
+              ? preview.changes
+                  .map(
+                    (c) =>
+                      c.path +
+                      '\n' +
+                      c.reason +
+                      '\n修改前\n' +
+                      (c.before ?? '（尚未归档）') +
+                      (c.localBefore ? '\n本地原稿\n' + c.localBefore : '') +
+                      '\n修改后\n' +
+                      (c.after ?? '（撤回）'),
+                  )
                   .join('\n\n')
-              : preview.body}
+              : preview.files
+                ? preview.files
+                    .map((f) => f.path + '  (' + f.size + ' B)\n' + (f.text ?? 'SHA-256  ' + f.hash))
+                    .join('\n\n')
+                : preview.body}
           </pre>
         </Modal>
       )}

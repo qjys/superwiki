@@ -40,7 +40,7 @@
 | 内容所在位置 | 何时对团队可见 |
 | --- | --- |
 | 本地的 `.superwiki/drafts/` 或个人目录的 `inbox/` | 由成员预览并选择单个 Markdown 文件或完整 Skill 目录分享。 |
-| 团队仓库的 `wiki/members/<login>/inbox/` | 投稿合并后永久保存原始材料，通过固定版本链接查看。同步后的快照、搜索和团队问答均可引用归档的 Markdown。 |
+| 团队仓库的 `wiki/members/<login>/inbox/` | 每次投稿通过固定提交保存材料，成员可从该版本查回当时的原文。同步后的快照、搜索和团队问答均可引用归档的 Markdown。 |
 | 正式条目及其索引 | Dreaming 根据当前知识库更新正式正文和索引，引用原材料。成员同步后即可读取。 |
 
 成员可在 inbox 分享一份项目接入说明，列出主要接入点、关联 Git 仓和工作文件夹，用团队可识别的名称记录。成员主页链接当前说明。Agent 跨目录工作时先查已有接入记录、草稿与正文，同一成员在同一项目中沿用同一记录。这个约定通过成员 Skill 执行。
@@ -48,6 +48,8 @@
 同一账号向同一个 Wiki 分享时，项目草稿目录和个人 inbox 共用投稿标识。若两处有同名草稿，预览会列出冲突路径，请为其中一份改名后再分享。
 
 作者可在归档前修正同一份材料。手写材料归档后通过新材料补充、更正并引用原件。成员的 `inbox/memory/` 按批次更新完整个人记忆总览及本项目会话摘要，旧版可通过 Git 固定版本引用。普通编辑和 Dreaming 均保留 inbox 原文。
+
+Personal Experience Manager 可以用一个投稿 PR 同时修改本人 Inbox 中多份 Markdown。拆分、合并或撤回时保留出处与旧路径说明。已分享的争议保存在 `curator/conflicts/<login>/`，裁决记录在 `curator/decisions/<login>/`。Dreaming 从成员 Inbox 读取经验；Curator 通过单独的裁决 PR 查证争议，并在授权人回复后更新同一 PR。
 
 分享 Skill 时，SuperWiki 会把 Git 索引已记录的脚本可执行位带入 Wiki。为未跟踪的脚本跨平台声明权限，可在 Skill 根目录的 `.gitattributes` 写入 `scripts/*.sh superwiki-executable`。使用 `-superwiki-executable` 可显式设为普通文件。预览和发布使用同一份权限清单。
 

@@ -25,6 +25,9 @@
   ],
   "references": [
     {
+      "path": "../../packages/collector"
+    },
+    {
       "path": "../../packages/core"
     },
     {

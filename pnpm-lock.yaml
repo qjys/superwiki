@@ -57,6 +57,9 @@ importers:
         specifier: ^6.8.11
         version: 6.8.11(supports-color@7.1.0)
     devDependencies:
+      '@superwiki/collector':
+        specifier: workspace:*
+        version: link:../../packages/collector
       '@superwiki/core':
         specifier: workspace:*
         version: link:../../packages/core

@@ -12,9 +12,15 @@ export const commands = [
     description: '从一条 Codex 会话提取个人经验到本地成员 Inbox',
     run: ({ values, argument }) => collectSession(values.project, argument),
     format: (result) =>
-      result.draftPath
-        ? '会话 ' + result.threadId + ' · ' + result.status + '\n草稿  ' + result.draftPath
-        : '会话 ' + result.threadId + ' · 本次没有新的经验草稿',
+      [
+        '会话 ' + result.threadId + ' · ' + result.status,
+        result.reason,
+        result.draftPath,
+        ...result.changeSets.map((s) => s.id + '  ' + s.files.join('、')),
+        ...result.conflicts.map((c) => c.id + '  ' + c.question),
+      ]
+        .filter(Boolean)
+        .join('\n'),
   }),
   ...reviewSkillCommands,
   ...projectCommands,

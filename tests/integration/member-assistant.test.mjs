@@ -444,7 +444,7 @@ test('后台助手整理、分享预览、轮询和签名事件、版本检查�
   assert.equal(collected.status, 'unchanged');
   assert.equal(model.requests.length, 2);
   assert.match(await readFile(collected.draftPath, 'utf8'), /补测检查点成功/);
-  assert.equal(path.dirname(collected.draftPath), path.join(project, '.superwiki/members/demo/inbox'));
+  assert.equal(collected.changeSets[0].files[0], path.basename(collected.draftPath));
   assert.equal((await readdir(path.dirname(collected.draftPath))).filter((f) => f.endsWith('.md')).length, 1);
   await call('assistant', 'disable');
 
@@ -460,7 +460,7 @@ test('后台助手整理、分享预览、轮询和签名事件、版本检查�
   assert.equal((await call('draft', 'list')).drafts.length, 3);
   await call('assistant', 'review');
   await until((s) => !s.taskBusy.review && s.progress.result.includes('held 未通过'));
-  assert.equal(Object.keys((await store()).pulls).length, 3);
+  assert.equal(Object.keys((await store()).pulls).length, 3, (await status()).progress.result);
   assert.equal((await call('draft', 'list')).drafts.length, 1);
   await call('assistant', 'configure', '--sensitive-check', 'off');
   await call('assistant', 'review');
