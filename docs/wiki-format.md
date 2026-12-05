@@ -23,6 +23,14 @@
 
 `wiki/project/format.md` 是维护者可编辑的格式入口。Dreaming 先读取固定提交上的本库规范，成员从仓库索引查找实际 Git 地址和职责。已有团队库如缺少此文件，请将[默认规范](../assets/wiki-template/wiki/project/format.md)按本库需要编辑后加入团队 Wiki。
 
+GitHub 成员 fork 默认以 fork 网络源仓的数值 ID 归属团队知识。实际开发仓、会话起始提交和各成员原件保留在来源中。Dreaming 会识别旧索引表中同一行的 GitHub 仓库链接和本地知识入口，首次收录时在 `wiki/repos/index.md` 登记沿用的目录。若一个项目已有多个入口，由维护者在索引中登记采用的目录。例如，下面这行把 ARSI-Evaluator 绑定到已存在的 `wiki/repos/ember-evaluator/`。
+
+```markdown
+<!-- superwiki-project: github.com:1441603853 ember-evaluator -->
+```
+
+如果团队独立维护某个下游 fork，用该下游仓自己的 GitHub ID 和专有目录登记。其成员 fork 沿 GitHub 的直接父仓向上查找，以最近的已登记仓库为准。同一目录只对应一个 ID。通过正常的 Wiki 修订提交并同步索引后，采集和 Dreaming 都会使用新的归属。已归档的原件和固定提交链接可以继续查阅。
+
 | 默认路径 | 内容 |
 | --- | --- |
 | `wiki/repos/<仓库>/rule/` | 本仓经确认的工程约束 |

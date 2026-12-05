@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { zstdCompressSync } from 'node:zlib';
 import { readSessionEvidence } from '../../packages/collector/dist/render.js';
 import { readSessionFile } from '../../packages/collector/dist/sessions.js';
+import { installGh } from './fixtures/install-gh.mjs';
 import {
   collectorService,
   command,
@@ -50,6 +51,19 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
       CODEX_HOME: path.join(root, 'codex-home'),
       SUPERWIKI_PROJECTS_HOME: path.join(root, 'locations'),
     };
+  const bin = path.join(root, 'bin');
+  await mkdir(bin);
+  await installGh(bin, new URL('./fixtures/fork-github.mjs', import.meta.url));
+  const pathKey = Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
+  env[pathKey] = bin + path.delimiter + process.env.PATH;
+  env.FORK_GITHUB_STATE = path.join(root, 'github.json');
+  await writeFile(
+    env.FORK_GITHUB_STATE,
+    JSON.stringify({
+      login: 'member',
+      repositories: { 'example/source-code': { id: 1, full_name: 'example/source-code', fork: false } },
+    }),
+  );
   const run = async (...args) =>
     JSON.parse((await exec(process.execPath, [cli, 'collect', ...args], { env, cwd: elsewhere })).stdout);
   const file = await rollout(path.join(root, 'test.jsonl'), project, 'real-thread', [

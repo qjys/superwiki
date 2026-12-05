@@ -2,6 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   assetsRoot,
+  CodeRepositories,
+  boundRepositoryDirectories,
+  experienceRemotes,
   experienceDigest,
   git,
   gitBytes,
@@ -12,7 +15,8 @@ import {
 import { chunks, requestStructured } from './model.js';
 import { redact } from './privacy.js';
 import { readSessionEvidence } from './render.js';
-import { codexFiles, projectMatcher, readSessionFile, type SessionFile } from './sessions.js';
+import { codexFiles, readSessionFile, type SessionFile } from './sessions.js';
+import { SessionProjects } from './session-project.js';
 import type { Candidate, Decision, Evidence, Ledger, Page, Query } from './personal-types.js';
 
 const str = { type: 'string' };
@@ -85,8 +89,27 @@ export async function decide(
   signal?: AbortSignal,
 ) {
   const prompt = await readFile(join(assetsRoot(), 'collector', 'personal-experience-manager.md'), 'utf8');
-  const documents = [...pages.values()],
-    ids = new Map(documents.map((d) => [d.id, d]));
+  const projects = new SessionProjects(signal, p);
+  const repos = new CodeRepositories(signal);
+  const rules = await boundRepositoryDirectories(p);
+  const origin = c.repo && 'github.com/' + c.repo.toLowerCase();
+  const canonical = origin && (await repos.project(await repos.lookup(origin), rules));
+  const documents: Page[] = [];
+  for (const page of pages.values()) {
+    const origins = experienceRemotes(page.body);
+    if (origin && origins.length) {
+      const related = await Promise.all(
+        origins.map(
+          async (remote) =>
+            remote === origin ||
+            (canonical && (await repos.project(await repos.lookup(remote), rules))?.id === canonical.id),
+        ),
+      );
+      if (!related.some(Boolean)) continue;
+    }
+    documents.push(page);
+  }
+  const ids = new Map(documents.map((d) => [d.id, d]));
   const materials = new Map<string, string>([['candidate', c.markdown]]),
     read = new Set<string>();
   const directory = (query: string, offset: number) =>
@@ -151,7 +174,7 @@ export async function decide(
           }
         if (!path) return { error: '本机缺少该会话' };
         const file = await readSessionFile(path, signal);
-        if (file.meta.sessionId !== q.ref || !(await (await projectMatcher(p.projectDir)).matches(file.meta)))
+        if (file.meta.sessionId !== q.ref || !(await projects.forProject(file.meta)))
           return { error: '会话与项目不符' };
         sessions.set(q.ref, file);
       }
@@ -211,7 +234,14 @@ export async function decide(
   const maxRequests = 12;
   for (let round = 0; round < maxRequests; round++) {
     const input = {
-      candidate: { ref: 'candidate', session: c.session, repo: c.repo, markdown: c.markdown },
+      candidate: {
+        ref: 'candidate',
+        session: c.session,
+        repo: c.repo,
+        codeProject: canonical || null,
+        sessionStartCommit: c.commit,
+        markdown: c.markdown,
+      },
       wikiVersion: base,
       total: documents.length,
       directory: initial,

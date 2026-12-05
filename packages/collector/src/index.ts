@@ -1,14 +1,23 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { binding, local, locked, readJson, writeJson, type Project } from '@superwiki/core';
+import {
+  binding,
+  githubCodeName,
+  local,
+  locked,
+  readJson,
+  writeJson,
+  type CodeProject,
+} from '@superwiki/core';
 export { redact as redactExperienceText } from './privacy.js';
 export { listDrafts, readDraft, saveDraft, preview, previewForPublish, publish } from './personal-drafts.js';
 import { manageCandidate, outcome } from './personal-store.js';
 import { ledgerPath, readLedger } from './personal-catalog.js';
 import { extract } from './model.js';
 import { renderSession } from './render.js';
-import { codexFiles, projectMatcher, readSessionFile, sessionProject, type SessionFile } from './sessions.js';
+import { codexFiles, readSessionFile, type SessionFile } from './sessions.js';
+import { SessionProjects, type SessionProject } from './session-project.js';
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 interface Progress {
@@ -17,7 +26,14 @@ interface Progress {
     version: string;
     markdown: string;
     slug: string;
-    source?: { session: string; thread: string; file: string; repo: string | null };
+    source?: {
+      session: string;
+      thread: string;
+      file: string;
+      repo: string | null;
+      codeProject?: CodeProject | null;
+      commit?: string | null;
+    };
   };
 }
 export interface Collection {
@@ -30,16 +46,14 @@ export interface Collection {
   reason?: string;
 }
 async function collectBound(
-  project: Project,
+  { project, remote, codeProject }: SessionProject,
   file: SessionFile,
-  remote: string | null,
   signal?: AbortSignal,
 ): Promise<Collection> {
   const login = project.memberLogin;
   if (!login) throw Error('当前项目为只读接入，请以成员身份加入团队 Wiki。');
   const { threadId, sessionId } = file.meta;
-  // The checked-out project supplies the canonical slug after its identity has been matched to the session.
-  const codeRepo = /^github\.com\/([a-z\d-]+\/[a-z\d._-]+)$/i.exec(remote ?? '')?.[1];
+  const codeRepo = githubCodeName(remote) ?? undefined;
   const key = hash(JSON.stringify([project.repo.toLowerCase(), login.toLowerCase(), threadId]));
   const state = await local(project, 'state', 'collector', key + '.json');
   const inbox = await local(project, 'members', login, 'inbox');
@@ -73,6 +87,8 @@ async function collectBound(
               slug,
               file: pending.source?.file ?? file.path,
               repo: pending.source ? pending.source.repo : (codeRepo ?? null),
+              codeProject: pending.source?.codeProject ?? codeProject,
+              commit: pending.source?.commit ?? file.meta.commit,
             },
             signal,
           )
@@ -110,9 +126,30 @@ async function collectBound(
       '`' +
       (threadId === sessionId ? '' : '，线程 `' + threadId + '`') +
       '。';
-    const repository = codeRepo
-      ? '\n\n代码仓库：[' + codeRepo + '](https://github.com/' + codeRepo + ')。'
-      : '';
+    let repository = '';
+    if (codeRepo) {
+      const url = 'https://github.com/' + codeRepo;
+      repository = '\n\n代码仓库：[' + codeRepo + '](' + url + ')。';
+      if (!file.meta.remote) repository += '仓库地址取自当前本地检出。';
+      if (file.meta.commit)
+        repository +=
+          '会话起始提交：[' +
+          file.meta.commit.slice(0, 12) +
+          '](' +
+          url +
+          '/commit/' +
+          file.meta.commit +
+          ')。';
+      repository += codeProject
+        ? '所属代码项目：[' +
+          codeProject.name +
+          '](https://github.com/' +
+          codeProject.name +
+          ')（`github.com:' +
+          codeProject.id +
+          '`）。'
+        : '所属代码项目待核实。';
+    }
     const markdown = experience.summary
       ? experience.summary.trimEnd() + '\n\n' + source + repository + '\n'
       : '';
@@ -120,7 +157,14 @@ async function collectBound(
       version,
       markdown,
       slug: experience.slug,
-      source: { session: sessionId, thread: threadId, file: file.path, repo: codeRepo ?? null },
+      source: {
+        session: sessionId,
+        thread: threadId,
+        file: file.path,
+        repo: codeRepo ?? null,
+        codeProject,
+        commit: file.meta.commit,
+      },
     };
     await writeJson(state, progress);
     return finish();
@@ -129,13 +173,12 @@ async function collectBound(
 
 export async function collectSession(path: string, signal?: AbortSignal) {
   const file = await readSessionFile(path, signal);
-  const { project, remote } = await sessionProject(file.meta);
-  return collectBound(project, file, remote, signal);
+  return collectBound(await new SessionProjects(signal).get(file.meta), file, signal);
 }
 
 export async function collectRecentSessions(projectDir: string, since: string, signal?: AbortSignal) {
   const project = await binding(projectDir),
-    identity = await projectMatcher(project.projectDir);
+    projects = new SessionProjects(signal, project);
   const threshold = Date.parse(since);
   if (!Number.isFinite(threshold)) throw Error('会话发现起点不是有效时间。');
   const latest = new Map<string, SessionFile>();
@@ -150,7 +193,7 @@ export async function collectRecentSessions(projectDir: string, since: string, s
       if (error.message.includes('session_meta')) return null;
       throw error;
     });
-    if (!file || !(await identity.matches(file.meta))) continue;
+    if (!file || !(await projects.forProject(file.meta))) continue;
     const old = latest.get(file.meta.threadId);
     if (
       !old ||
@@ -163,7 +206,7 @@ export async function collectRecentSessions(projectDir: string, since: string, s
     failures: string[] = [];
   for (const file of latest.values()) {
     try {
-      results.push(await collectBound(project, file, identity.remote, signal));
+      results.push(await collectBound(await projects.get(file.meta), file, signal));
     } catch (error) {
       signal?.throwIfAborted();
       failures.push(file.meta.threadId + '：' + (error as Error).message);

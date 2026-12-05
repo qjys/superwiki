@@ -1,4 +1,4 @@
-import type { ExperienceConflict, Submission } from '@superwiki/core';
+import type { CodeProject, ExperienceConflict, Submission } from '@superwiki/core';
 export interface Candidate {
   key: string;
   session: string;
@@ -8,6 +8,8 @@ export interface Candidate {
   markdown: string;
   file: string;
   repo: string | null;
+  codeProject?: CodeProject | null;
+  commit?: string | null;
 }
 export interface Evidence {
   ref: string;

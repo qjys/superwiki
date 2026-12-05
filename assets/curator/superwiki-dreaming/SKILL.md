@@ -9,6 +9,8 @@ description: 将团队 Wiki 成员 inbox 的新增材料、来源更正和求证
 
 逐项处理 pending。先按主题含义、别名和适用范围查找已有正文，通读即将更新的旧页。pages 是已展开的文件；可用 wiki_snapshot 的 read 工具按路径分段补读，search 工具定位相关证据。根据需要读取同一主题的其他成员原件。来源撤回或更正时复核 affectedPages，保留其他来源支持的结论和有效人工补充。
 
+codeRepositories 按来源列出实际开发仓 remote 和已核实的代码项目 project。项目 ID 相同的不同成员 fork 共用仓库知识目录。沿用 project.directory；directoryChoices 列出多个旧目录时，发起求证请维护者在 repos/index.md 登记一个入口。尚无登记时结合索引复用已有入口，新目录用源仓名。更新索引时保留原有 superwiki-project 标记，程序会登记新归属。项目待核实时可发起求证。保留个人 fork 上的具体观察、提交或 PR 出处，只有主仓合并或实测的独立证据才能支持相应的主仓结论。
+
 合并互补事实，区分版本、证据与推断。一份材料可以更新多页，多个来源可共用一篇。领域经验优先补充负责仓库已有业务 Skill，维护 SKILL.md 与 references/ 间的链接。收录原件中的完整 Skill 时，用 bundles 指明源 SKILL.md 和目标目录，由工作器按原样复制整个包，可用 edits 补充入口及证据。独立知识页和相关索引一并返回，路径均从 wiki/ 开始。成员原件与格式文件只读。
 
 edits 给出完整正文。对每项新增或修订的事实，用 sourceURL 加逐段 URL 编码的来源路径和真实行段构成固定链接（#L3 或 #L3-L5）。已确认回复可引用其 Issue URL。已有的有效引用保持有效。使用相对链接做站内导航。

@@ -8,6 +8,7 @@ import {
   maybeRead,
   personalPage,
   repositoryFileUrl,
+  experienceOrigins,
   writeJson,
   writeNewFile,
   type Project,
@@ -36,7 +37,12 @@ function citation(c: Candidate, ref: string, docs: Page[], p: Project, base: str
     ? '[' + d.name + '](' + repositoryFileUrl(p.repo, commit, personalPage(p.memberLogin!, d.name)) + ')'
     : d.name + '（本地版本 ' + experienceDigest(d.body).slice(0, 12) + '）';
 }
-function withSources(body: string, old: string, sources: string[], session: string) {
+function withSources(body: string, old: string, sources: string[], candidate: Candidate) {
+  const session = candidate.session;
+  const origins = [...experienceOrigins(old), ...experienceOrigins(candidate.markdown)].map(
+    (item) => item.line,
+  );
+  for (const origin of new Set(origins)) if (!body.includes(origin)) body = body.trimEnd() + '\n\n' + origin;
   const refs = new Set(old.match(/https:\/\/[^\s)>\]]+|Codex 会话 \x60[a-z\d_-]+\x60/gi) ?? []);
   const missing = [...refs].filter((s) => !body.includes(s));
   for (const line of old.split('\n'))
@@ -107,7 +113,7 @@ async function plan(
         : content;
     const after = intact
       ? c.markdown.trimEnd() + '\n'
-      : withSources(body, d?.body ?? '', e.evidence.map(cite), c.session);
+      : withSources(body, d?.body ?? '', e.evidence.map(cite), c);
     if (after !== d?.body)
       changes.set(name, {
         name,
