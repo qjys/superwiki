@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createZstdDecompress } from 'node:zlib';
 import { createHash, type Hash } from 'node:crypto';
@@ -59,6 +59,7 @@ interface Header {
   ordinal: number;
   inherited: number;
   prefixBytes: number;
+  historyThreadId: string;
 }
 export interface SessionFile {
   path: string;
@@ -95,8 +96,7 @@ export async function readSessionFile(path: string, signal?: AbortSignal): Promi
       ordinal = Number(event.ordinal ?? 0);
     if (
       p.history_base &&
-      ((base.thread_id !== id &&
-        !(typeof base.thread_id === 'string' && p.forked_from_ordinal_exclusive === ordinal)) ||
+      (!valid(base.thread_id) ||
         !Number.isSafeInteger(ordinal) ||
         ordinal <= 0 ||
         base.end_ordinal_exclusive !== ordinal ||
@@ -114,8 +114,13 @@ export async function readSessionFile(path: string, signal?: AbortSignal): Promi
         remote: remoteId(g.repository_url),
         branch: typeof g.branch === 'string' ? g.branch : '',
         ordinal: p.history_base ? ordinal : 0,
-        // The parent prefix of a fork belongs to a different session. Start at the fork's own events.
-        prefixBytes: base.thread_id && base.thread_id !== id ? 0 : Number(base.end_byte_offset ?? 0),
+        // Only the first segment of a fork inherits a different conversation. Later
+        // resumptions can name an earlier physical segment of this same logical thread.
+        prefixBytes:
+          base.thread_id !== id && p.forked_from_ordinal_exclusive === ordinal
+            ? 0
+            : Number(base.end_byte_offset ?? 0),
+        historyThreadId: typeof base.thread_id === 'string' ? base.thread_id : '',
         inherited: Number(p.forked_from_ordinal_exclusive ?? 0),
       },
     };
@@ -195,7 +200,13 @@ async function history(file: SessionFile, signal?: AbortSignal) {
     let parent: SessionFile | undefined,
       prefixHash = '';
     for (const other of candidates
-      .filter((p) => p.meta.ordinal < child.meta.ordinal)
+      .filter((p) => {
+        if (p.meta.ordinal >= child.meta.ordinal) return false;
+        const reference = child.meta.historyThreadId;
+        if (reference === child.meta.threadId) return true;
+        const name = basename(p.path).replace(/\.jsonl(?:\.zst)?$/i, '');
+        return name.endsWith('-' + child.meta.threadId + '_' + reference);
+      })
       .sort((a, b) => b.meta.ordinal - a.meta.ordinal)) {
       if (parent && parent.meta.ordinal !== other.meta.ordinal) break;
       const hash = createHash('sha256');

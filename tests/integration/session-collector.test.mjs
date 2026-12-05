@@ -221,4 +221,48 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
     .join('');
   assert.match(bounded, /older proof[\s\S]*new part/);
   assert.doesNotMatch(bounded, /discarded after boundary/);
+
+  const fork = 'fork-thread';
+  const segment = (ordinal, reference, prefixBytes, label) =>
+    jsonl([
+      {
+        type: 'session_meta',
+        ordinal,
+        payload: {
+          id: fork,
+          session_id: fork,
+          cwd: project,
+          forked_from_id: 'other-thread',
+          forked_from_ordinal_exclusive: 10,
+          history_base: {
+            thread_id: reference,
+            end_ordinal_exclusive: ordinal,
+            end_byte_offset: prefixBytes,
+          },
+        },
+      },
+      { ...message('user', label), ordinal: ordinal + 1 },
+    ]);
+  const forkPrefix = segment(10, 'other-thread', 4000, 'first own event'),
+    resumedPrefix = segment(12, fork, Buffer.byteLength(forkPrefix), 'second own event'),
+    thirdPath = path.join(root, 'third-segment.jsonl');
+  await writeFile(path.join(root, 'rollout-test-' + fork + '.jsonl'), forkPrefix);
+  await writeFile(
+    path.join(root, 'rollout-test-' + fork + '_storage-two.jsonl.zst'),
+    zstdCompressSync(Buffer.from(resumedPrefix)),
+  );
+  await writeFile(
+    thirdPath,
+    segment(14, 'storage-two', Buffer.byteLength(resumedPrefix), 'latest own event'),
+  );
+  await run(thirdPath, '--project', project);
+  const forkInput = model.requests
+    .at(-1)
+    .body.input.map((x) => x.content[0].text)
+    .join('');
+  assert.match(forkInput, /first own event[\s\S]+second own event[\s\S]+latest own event/);
+  const count = model.requests.length;
+  await writeFile(thirdPath, segment(14, 'unknown-segment', Buffer.byteLength(resumedPrefix), 'unrelated'));
+  await assert.rejects(run(thirdPath, '--project', project), /缺少 Codex 续写引用的历史分段/);
+  assert.equal(model.requests.length, count);
 });
