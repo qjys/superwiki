@@ -8,6 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { zstdCompressSync } from 'node:zlib';
+import { readSessionEvidence } from '../../packages/collector/dist/render.js';
+import { readSessionFile } from '../../packages/collector/dist/sessions.js';
 import {
   collectorService,
   command,
@@ -265,4 +267,20 @@ test('指定会话只发一次筛选后的请求，并按有效输入版本安�
   await writeFile(thirdPath, segment(14, 'unknown-segment', Buffer.byteLength(resumedPrefix), 'unrelated'));
   await assert.rejects(run(thirdPath, '--project', project), /缺少 Codex 续写引用的历史分段/);
   assert.equal(model.requests.length, count);
+});
+
+test('会话查询返回的偏移能逐字回读同一页并继续分页', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'collector-evidence-offset-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const pathOnDisk = await rollout(path.join(root, 'offset.jsonl'), root, 'offset-test', [
+    message('user', 'previous '.repeat(100)),
+    output('probe', 'marker near start ' + 'evidence '.repeat(1700)),
+  ]);
+  const file = await readSessionFile(pathOnDisk);
+  const hit = await readSessionEvidence(file, 0, 'marker near start');
+  assert.ok(hit.offset > 0 && hit.next > hit.offset);
+  const page = await readSessionEvidence(file, hit.offset, '');
+  assert.equal(hit.text, page.text);
+  assert.equal(hit.next, page.next);
+  assert.ok((await readSessionEvidence(file, hit.next, '')).text.includes('evidence'));
 });

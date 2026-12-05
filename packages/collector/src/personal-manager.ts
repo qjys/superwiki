@@ -181,17 +181,35 @@ export async function decide(
     return { ref: label, text, offset: start, next: end < source.length ? end : null };
   }
   function verify(items: Evidence[]) {
-    if (
-      !Array.isArray(items) ||
-      !items.length ||
-      items.some(
-        (e) => typeof e?.quote !== 'string' || !e.quote.trim() || !materials.get(e.ref)?.includes(e.quote),
-      )
-    )
-      throw Error('Manager 引文与已读取的材料不符。');
+    if (!Array.isArray(items) || !items.length) throw Error('每项决定都需要已读取材料的原文短引。');
+    for (const [index, e] of items.entries()) {
+      if (typeof e?.ref !== 'string' || !materials.has(e.ref))
+        throw Error('第 ' + (index + 1) + ' 条证据使用了未知引用，请从查询结果复制 ref。');
+      if (typeof e.quote !== 'string' || !e.quote.trim() || !materials.get(e.ref)!.includes(e.quote)) {
+        const quote = typeof e.quote === 'string' ? redact(e.quote).slice(0, 160) : '';
+        const matches =
+          typeof e.quote === 'string' && e.quote.trim()
+            ? [...materials]
+                .filter(([, body]) => body.includes(e.quote))
+                .slice(0, 3)
+                .map(([ref]) => ref)
+            : [];
+        throw Error(
+          '第 ' +
+            (index + 1) +
+            ' 条证据在 ' +
+            redact(e.ref).slice(0, 150) +
+            ' 中找不到逐字引文 ' +
+            JSON.stringify(quote) +
+            '。请从该引用的原文复制连续短句，或改用支持该结论的其他已读材料。' +
+            (matches.length ? '该引文可以在以下已读引用中找到：' + matches.join('、') : ''),
+        );
+      }
+    }
   }
   let correction = '';
-  for (let round = 0; round < 12; round++) {
+  const maxRequests = 12;
+  for (let round = 0; round < maxRequests; round++) {
     const input = {
       candidate: { ref: 'candidate', session: c.session, repo: c.repo, markdown: c.markdown },
       wikiVersion: base,
@@ -199,6 +217,7 @@ export async function decide(
       directory: initial,
       documents: full,
       investigation: transcript,
+      remainingRequests: maxRequests - round - 1,
       correction,
     };
     const value = (await requestStructured(
@@ -302,7 +321,7 @@ export async function decide(
       return { decision: value, queries, sources };
     } catch (e) {
       correction = (e as Error).message;
-      if (round >= 10) throw e;
+      if (round === maxRequests - 1) throw e;
     }
   }
   throw Error('Manager 尚未完成调查。候选已保存，可以重试。');

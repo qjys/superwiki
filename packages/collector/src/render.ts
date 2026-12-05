@@ -160,7 +160,7 @@ export async function readSessionEvidence(
       if (!found) {
         const match = text.toLowerCase().indexOf(query.toLowerCase(), Math.max(0, offset - cursor));
         if (match >= 0) {
-          start = Math.max(offset, cursor + match - 300);
+          start = Math.max(offset, cursor, cursor + match - 300);
           found = true;
         }
       }

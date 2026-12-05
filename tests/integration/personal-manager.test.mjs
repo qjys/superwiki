@@ -76,6 +76,11 @@ test('Manager 在本人目录内调查、合并和拆分，多文改动与待决
     },
     (i) => {
       assert.match(i.correction, /合入或跳过的理由/);
+      return finish([op('create', 'new-1', '核实 UID', summary, [proof('candidate', '原文里没有这个引文')])]);
+    },
+    (i) => {
+      assert.match(i.correction, /candidate.*原文里没有这个引文/);
+      assert.ok(i.remainingRequests < 10);
       assert.ok(!JSON.stringify(i).includes('other-member-private'));
       const docs = i.documents,
         old = docs.find((d) => d.text === setup),
