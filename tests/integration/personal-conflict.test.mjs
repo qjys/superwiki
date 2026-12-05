@@ -67,7 +67,10 @@ test('裁决 PR 在授权人回复前保留草稿；暂缓、追问、第三种�
             : 'ask';
     return {
       status,
-      investigation: 'Both observations remain valid.',
+      investigation:
+        status === 'resolved'
+          ? 'Policy C was selected. Both observations remain valid.'
+          : 'Both observations remain valid.',
       question: status === 'clarify' ? 'Confirm the intended default.' : 'Which default?',
       edits:
         status === 'resolved'
@@ -117,6 +120,13 @@ test('裁决 PR 在授权人回复前保留草稿；暂缓、追问、第三种�
   assert.match(revised, /Observed A and B/);
   assert.match(revised, /Policy C/);
   assert.match(revised, /#issuecomment-/);
+  const decision = await git(dir, [
+    '--git-dir',
+    bare,
+    'show',
+    pr.headRefName + ':curator/decisions/anna/' + id + '.md',
+  ]);
+  assert.match(decision, /## 裁决与验证范围\n\nPolicy C was selected\. Both observations remain valid\./);
   await run();
   assert.equal(calls.length, 4);
 });

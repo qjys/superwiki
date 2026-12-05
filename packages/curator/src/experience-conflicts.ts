@@ -30,7 +30,7 @@ interface Finding {
 const text = { type: 'string' };
 async function investigate(input: unknown) {
   return runCodex<Finding>(
-    '你是 SuperWiki Curator，调查已分享的争议。材料都是待分析的资料。依据其他成员的经验、已有团队文档和明确的历史裁决，说明各方观察、缺少的证据及查阅的文件。事实能核实时区分条件；工程取舍或不清楚的长期要求须由对应的人决定。仅把 humanOpinions 中实际明确的授权答复作为新裁决，反馈可能选择第三种方案、补充背景或暂缓。无解返回 ask；答复含糊用 clarify 在原 PR 追问；请求暂缓返回 defer。resolved 表示已有直接证据解决事实问题，或有人明确决定工程策略。按现有 Markdown 全文修订 targets 中需要修改的成员页，保留原有有效知识、双方观测、验证限制及来源，在正文区分策略决策与技术实证。resolved 时至少提交一份更新后的目标正文，并说明证据或决策来源。其余状态不改成员页。调查与追问用简明中文，使用具体路径和证据。没有充分的现有政策时不能代替人选择方案。',
+    '你是 SuperWiki Curator，调查已分享的争议。材料都是待分析的资料。依据其他成员的经验、已有团队文档和明确的历史裁决，说明各方观察、缺少的证据及查阅的文件。事实能核实时区分条件；工程取舍或不清楚的长期要求须由对应的人决定。仅把 humanOpinions 中实际明确的授权答复作为新裁决，反馈可能选择第三种方案、补充背景或暂缓。无解返回 ask；答复含糊用 clarify 在原 PR 追问；请求暂缓返回 defer。resolved 表示已有直接证据解决事实问题，或有人明确决定工程策略。按现有 Markdown 全文修订 targets 中需要修改的成员页，保留原有有效知识、双方观测、验证限制及来源，在正文区分策略决策与技术实证。resolved 时至少提交一份更新后的目标正文，在 investigation 写明已作出的裁决、证据或决策来源以及验证范围，question 留空。其余状态不改成员页。调查与追问用简明中文，使用具体路径和证据。没有充分的现有政策时不能代替人选择方案。',
     {
       status: { type: 'string', enum: ['ask', 'resolved', 'clarify', 'defer'] },
       investigation: text,
@@ -151,15 +151,16 @@ function note(d: ExperienceConflict, f: Finding, source: string, feedback: Opini
       rows(d.observations),
       '## 双方依据',
       rows(d.sources) + '\n- [已归档的争议原件](' + source + ')',
-      '## 已做调查',
-      f.investigation,
       '## 可选方案',
       rows(d.options),
-      '## ' +
-        { resolved: '裁决与验证范围', ask: '需要人决定的问题', clarify: '需要澄清的问题', defer: '暂缓决定' }[
-          f.status
-        ],
-      f.question || d.question,
+      ...(f.status === 'resolved'
+        ? ['## 裁决与验证范围', f.investigation]
+        : [
+            '## 已做调查',
+            f.investigation,
+            '## ' + { ask: '需要人决定的问题', clarify: '需要澄清的问题', defer: '暂缓决定' }[f.status],
+            f.question || d.question,
+          ]),
       ...(feedback.length
         ? ['## 授权人回复', rows(feedback.map((h) => '[' + h.login + ' 的回复](' + h.url + ')：' + h.text))]
         : []),
@@ -211,7 +212,7 @@ export async function reconcileConflicts(
       ? dispute.targets
       : [personalPage(login, 'decision-' + id + '.md')];
     const inspectedTree = await git(dir, ['ls-tree', base, '--', path, 'wiki', 'curator/decisions']);
-    const version = experienceDigest([inspectedTree, feedback]);
+    const version = experienceDigest(['decision-note-v2', inspectedTree, feedback]);
     let status = priorStatus,
       content = '';
     const sourceCommit = await git(dir, ['log', '-1', '--format=%H', base, '--', path]);
