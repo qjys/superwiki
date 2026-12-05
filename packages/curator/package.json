@@ -16,6 +16,6 @@
     }
   },
   "scripts": { "build": "tsc -p tsconfig.json" },
-  "dependencies": { "@superwiki/core": "workspace:*", "markdown-it": "14.1.0" },
+  "dependencies": { "@superwiki/collector": "workspace:*", "@superwiki/core": "workspace:*", "markdown-it": "14.1.0" },
   "devDependencies": { "@types/markdown-it": "14.1.2" }
 }

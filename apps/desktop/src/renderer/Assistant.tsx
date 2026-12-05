@@ -304,7 +304,7 @@ export function Assistant() {
           disabled={busy}
           lastManualAt={progress.reviewManualAt ?? null}
           error={progress.errors.review}
-          detail="从项目记忆和工作记录中提炼经验草稿。"
+          detail="从本项目新增或续写的 Codex 会话提取经验，草稿会出现在「待分享」。"
           actions={
             <>
               <Button

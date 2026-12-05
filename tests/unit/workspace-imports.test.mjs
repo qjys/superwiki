@@ -8,6 +8,10 @@ test('ESLint 在实际工作区配置中执行包依赖和 Electron 进程边界
   const curator = 'packages/curator/src/index.ts';
   const renderer = 'apps/desktop/src/renderer/main.tsx';
   const cases = [
+    [curator, "export * from '@superwiki/collector'", []],
+    ['packages/collector/src/index.ts', "export * from '@superwiki/core'", []],
+    ['packages/collector/src/index.ts', "export * from '@superwiki/curator'", ['direction']],
+    [core, "export * from '@superwiki/collector'", ['direction']],
     [curator, "export * from '@superwiki/core'", []],
     [renderer, "export * from '@superwiki/core/onboarding'", []],
     [renderer, "export * from '@superwiki/core/wiki-links'", []],

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -8,8 +8,6 @@ import {
   command,
   currentLogin,
   getProject,
-  git,
-  readProjectMemory,
   github,
   listDrafts,
   preview,
@@ -203,62 +201,6 @@ export async function sharePending(p: MemberPaths, signal: AbortSignal) {
     }
   }
   return ['已自动分享 ' + shared + ' 份', ...outcomes].join(' · ');
-}
-
-export async function experienceInput(p: MemberPaths, signal: AbortSignal) {
-  const dir = p.project.projectDir;
-  const [head, dirty, staged, memory, project] = await Promise.all([
-    git(dir, ['rev-parse', '--verify', 'HEAD'], { signal }).catch(() => ''),
-    git(
-      dir,
-      ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--', '.', ':!.superwiki'],
-      { signal },
-    ),
-    git(dir, ['diff', '--cached', '--raw', '-z', '--', '.', ':!.superwiki'], { signal }),
-    readProjectMemory(dir, signal),
-    getProject(dir),
-  ]);
-  const stamps = [];
-  for (const entry of dirty.split('\0').filter(Boolean)) {
-    signal.throwIfAborted();
-    const info = await lstat(join(dir, entry.slice(3))).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error;
-      return undefined;
-    });
-    stamps.push([entry, info?.mtimeMs, info?.size]);
-  }
-  return digest([
-    head,
-    staged,
-    stamps,
-    [...memory].sort(([a], [b]) => a.localeCompare(b)),
-    project.snapshot?.commit,
-  ]);
-}
-
-export async function collectExperience(p: MemberPaths, since: string, signal: AbortSignal) {
-  const drafts = await listDrafts(p.project.projectDir);
-  const items = await ask(
-    p,
-    '整理从 ' +
-      since +
-      ' 起与本项目相关的新经验。核对本地 drafts、分享记录和正式知识，合并同一主题。只有得到证据的可复用发现才输出。每项 key 用稳定主题名，body 为带一级标题的 Markdown，说明适用条件、做法和验证。无新发现返回空 items。现有待分享标题：' +
-      JSON.stringify(drafts.map((d) => d.title)),
-    signal,
-  );
-  let count = 0;
-  for (const item of items) {
-    signal.throwIfAborted();
-    if (
-      await createAssistantDraft(
-        p.project.projectDir,
-        'experience-' + digest(item.key.trim()).slice(0, 24),
-        item.body,
-      )
-    )
-      count++;
-  }
-  return count;
 }
 
 export async function verifyMember(p: MemberPaths, signal?: AbortSignal) {

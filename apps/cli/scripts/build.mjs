@@ -20,7 +20,7 @@ await build({
   banner: { js: '#!/usr/bin/env node' },
 });
 await rm(path.join(out, 'assets'), { recursive: true, force: true });
-for (const name of ['curator', 'skills/superwiki', 'wiki-template', 'review-skill']) {
+for (const name of ['collector', 'curator', 'skills/superwiki', 'wiki-template', 'review-skill']) {
   await cp(path.join(root, 'assets', name), path.join(out, 'assets', name), { recursive: true });
 }
 const engine = path.join(out, 'assets/review-skill');

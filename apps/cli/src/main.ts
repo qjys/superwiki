@@ -48,20 +48,23 @@ export async function main(args: string[]) {
     return;
   }
 
-  const group = commands.filter((c) => c.name.startsWith(first + ' '));
-  if (!group.length)
-    throw new SuperWikiError('INVALID_ARGUMENT', `未知命令 ${first}。使用 superwiki --help 查看用法。`);
-  const action = words.shift();
-  if (!action) {
-    console.log(usage(group, values.json));
-    return;
+  let command = commands.find((c) => c.name === first);
+  if (!command) {
+    const group = commands.filter((c) => c.name.startsWith(first + ' '));
+    if (!group.length)
+      throw new SuperWikiError('INVALID_ARGUMENT', `未知命令 ${first}。使用 superwiki --help 查看用法。`);
+    const action = words.shift();
+    if (!action) {
+      console.log(usage(group, values.json));
+      return;
+    }
+    command = group.find((c) => c.name === first + ' ' + action);
+    if (!command)
+      throw new SuperWikiError(
+        'INVALID_ARGUMENT',
+        `未知命令 ${first} ${action}。使用 superwiki ${first} --help 查看用法。`,
+      );
   }
-  const command = group.find((c) => c.name === first + ' ' + action);
-  if (!command)
-    throw new SuperWikiError(
-      'INVALID_ARGUMENT',
-      `未知命令 ${first} ${action}。使用 superwiki ${first} --help 查看用法。`,
-    );
   if (help) {
     console.log(usage([command], values.json, command));
     return;

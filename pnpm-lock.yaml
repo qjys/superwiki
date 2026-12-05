@@ -38,6 +38,9 @@ importers:
 
   apps/cli:
     devDependencies:
+      '@superwiki/collector':
+        specifier: workspace:*
+        version: link:../../packages/collector
       '@superwiki/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -115,10 +118,19 @@ importers:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@24.10.1)(jiti@2.7.0)(lightningcss@1.33.0)
 
+  packages/collector:
+    dependencies:
+      '@superwiki/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/core: {}
 
   packages/curator:
     dependencies:
+      '@superwiki/collector':
+        specifier: workspace:*
+        version: link:../collector
       '@superwiki/core':
         specifier: workspace:*
         version: link:../core

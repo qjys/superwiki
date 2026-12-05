@@ -1,0 +1,15 @@
+{
+  "name": "@superwiki/collector",
+  "private": true,
+  "version": "0.4.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "superwiki-source": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": { "build": "tsc -p tsconfig.json" },
+  "dependencies": { "@superwiki/core": "workspace:*" }
+}

@@ -5,7 +5,8 @@ import { findBinding, syncCodexMemory, locked, writeJson } from '@superwiki/core
 import { acquire, type WorkerLease } from './worker-process.js';
 import { digest } from './runtime-files.js';
 import { webhook } from './webhook.js';
-import { collectExperience, experienceInput, sharePending, scanBounties } from './member-tasks.js';
+import { collectRecentSessions } from '@superwiki/collector';
+import { sharePending, scanBounties } from './member-tasks.js';
 import { dailySlot } from './config.js';
 import { launchMemberWorker } from './member-process.js';
 import {
@@ -113,15 +114,14 @@ async function runOwnedMember(
             if (task === 'sync') {
               progress.result = await syncCodexMemory(p.project.projectDir, controller.signal);
             } else {
-              const input = await experienceInput(p, controller.signal);
-              if (manual || input !== progress.input) {
-                const since = progress.lastRun ?? new Date(now.getTime() - 7 * 86400_000).toISOString();
-                const count = await collectExperience(p, since, controller.signal);
-                progress.result = count ? '已准备 ' + count + ' 份经验草稿' : '没有新的可分享经验';
-                progress.input = input;
-              } else {
-                progress.result = '项目资料无变化，已跳过整理';
-              }
+              const since = progress.lastRun ?? new Date(now.getTime() - 7 * 86400_000).toISOString();
+              const sessions = await collectRecentSessions(p.project.projectDir, since, controller.signal);
+              const count = sessions.filter((s) => s.status === 'created' || s.status === 'updated').length;
+              progress.result = count
+                ? '已准备 ' + count + ' 份经验草稿'
+                : sessions.some((s) => s.status === 'empty')
+                  ? '没有新的可分享经验'
+                  : '会话资料无变化，已跳过整理';
               const sharing = await sharePending(p, controller.signal);
               if (sharing) progress.result += ' · ' + sharing;
             }
